@@ -51,6 +51,10 @@ def test_tailored_draft_gets_framing_rules_and_never_sees_excluded_entries(job, 
     assert tailor.RESULT_FRAMING_GUIDANCE in seen["user"]
     assert tailor.XYZ_GUIDANCE in seen["user"]
     assert "Pending results stay off the page" in seen["user"]
+    assert "keep it in the bullet" in seen["user"]
+    assert "candidate's own contribution" in seen["user"]
+    assert "Skill names must be unambiguous" in seen["user"]
+    assert "Team results name the candidate's part" in seen["system"]
     assert "No pending results on the page" in seen["system"]
     assert "Synthetic warehouse point-cloud filtering" not in seen["user"]
     assert "Implemented an Open3D filter" not in seen["user"]
@@ -186,3 +190,14 @@ def test_pending_results_reads_tagged_batch_resumes(tmp_path):
 
 def test_pending_results_runs_with_every_packet():
     assert run_all.PACKET["pending_results"] is pending_results.check
+
+
+def test_typst_pdf_prints_the_advisor(job):
+    import subprocess
+    profile = edit_profile(set_advisor)
+    content = tailor.enforce(good_packet(), profile, job["id"], ["ROS 2"])
+    d = tailor.write_packet(job, content, profile, version=1)
+    tailor.render(d)
+    text = subprocess.run(["pdftotext", "-layout", str(d / "resume.pdf"), "-"],
+                          capture_output=True, text=True, check=True).stdout
+    assert "Graduate Research Assistant, advised by Prof. Ada J. Lee" in text

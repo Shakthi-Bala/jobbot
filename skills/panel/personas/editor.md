@@ -26,6 +26,9 @@ Before approving the copy, check these concrete failure modes:
 - A non-standard metric lacks its definition, unit, evaluation size or comparator in the same bullet, or is written as a `Label: value` fragment.
 - A bullet names only a task (a migration, a pipeline) without a supported outcome. Use an existing fact if one supplies it; otherwise list the outcome under `needs_new_evidence`.
 - A research project hides its idea behind implementation detail, or claims the idea ("Proposed") without a fact establishing the candidate originated it.
+- A bullet drops a baseline or comparator that the cited fact supplies, or keeps a tuned-on-test result without its caveat.
+- A team award states only the team's outcome, not the candidate's contribution.
+- A skill name is ambiguous ("Transformers") where the evidence supports a precise name.
 - A research role omits the advisor the profile supplies (`advisor`), or a bullet repeats the advisor already shown in the heading.
 
 Prioritize structural and sentence-level revisions over score polishing. Judge the rendered page, not merely whether checks pass. Respect the fixed 11-point, single-spaced body. A reviewer who only sees extracted text must not claim to have inspected visual layout.
