@@ -307,3 +307,29 @@ def test_full_yaml_dates_in_the_profile_serialize(job, monkeypatch):
     monkeypatch.setattr(core, "llm_json", lambda *a, **k: good_packet())
     tailor.draft(core.connect(), job["id"])  # must not raise on the date object
     assert core.dumps({"d": datetime.date(2026, 12, 4)}) == '{\n  "d": "2026-12-04"\n}'
+
+
+def test_self_name_is_bold_in_latex_and_typst(job, tmp_path):
+    import subprocess
+    pubs = tailor.publications({"publications": [
+        {"id": "R001", "title": "Example Optics", "venue": "V 2027", "status": "in_preparation",
+         "authors": "A. Lee*, B. Kim*, C. Park", "self_name": "B. Kim", "note": "*Equal contribution."}]})
+    assert pubs[0]["byline_parts"] == ["A. Lee*, ", "B. Kim", "*, C. Park."]
+    resume = {"person": {"name": "A", "email": "", "phone": "", "location": "", "links": {}},
+              "layout": {"presentation": "research"}, "summary": "", "courses": [],
+              "education": [], "skills": [], "projects": [], "experience": [], "publications": pubs}
+    tex = latex.render_tex(resume, tmp_path / "r.tex").read_text()
+    assert r"A. Lee*, \textbf{B. Kim}*, C. Park. \textit{Example Optics}." in tex
+    profile = edit_profile(add_publication(authors="A. Lee*, B. Kim*", self_name="B. Kim"))
+    content = tailor.enforce(good_packet(), profile, job["id"], ["ROS 2"])
+    d = tailor.write_packet(job, content, profile, version=1)
+    tailor.render(d)
+    assert "A. Lee*, B. Kim*. Example Optics for Depth." in " ".join(subprocess.run(
+        ["pdftotext", str(d / "resume.pdf"), "-"], capture_output=True, text=True, check=True).stdout.split())
+
+
+def test_self_name_must_appear_in_authors():
+    with pytest.raises(core.JobbotError):
+        tailor.publications({"publications": [{"id": "R001", "title": "A", "venue": "V",
+                                               "status": "submitted", "authors": "A. Lee",
+                                               "self_name": "A. Leee"}]})

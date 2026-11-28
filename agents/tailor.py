@@ -107,8 +107,17 @@ def publications(profile: dict) -> list[dict]:
         authors = " ".join(str(p.get("authors") or "").split())
         byline = authors if not authors or authors.endswith(".") else authors + "."
         note = " ".join(str(p.get("note") or "").split())
+        self_name = " ".join(str(p.get("self_name") or "").split())
+        parts = None
+        if self_name:
+            if self_name not in byline:
+                raise core.JobbotError(f"publication {p.get('id')}: self_name {self_name!r} "
+                                       "does not appear in authors")
+            before, _, after = byline.partition(self_name)
+            parts = [before, self_name, after]
         out.append({"ref_id": p.get("id", ""), "title": p["title"],
-                    "authors": authors, "byline": byline, "status": text, "note": note})
+                    "authors": authors, "byline": byline, "byline_parts": parts,
+                    "status": text, "note": note})
     return out
 
 
