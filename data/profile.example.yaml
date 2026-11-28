@@ -30,6 +30,7 @@ education:
     start: "2025-08"
     end: "2027-05"
     gpa: null
+    # honors: ["Example Scholarship"]   # optional; printed under the degree
     thesis: {title: "Synthetic warehouse scene understanding", summary: "Illustrative coursework", status: "in progress"}
     coursework: ["Computer Vision", "Deep Learning", "Robot Dynamics", "Motion Planning"]
 
@@ -107,6 +108,7 @@ experience:
 #     status: in_preparation          # in_preparation | submitted | under_review | accepted | published
 #     kind: extended abstract         # optional
 #     note: "*Equal contribution."     # optional, printed after the status
+#     self_name: "A. Example"           # optional; your name as written in authors, shown in bold
 #     planned_submission: 2026-12-01  # checks fail once this passes until status is updated
 
 projects:

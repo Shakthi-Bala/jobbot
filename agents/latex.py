@@ -57,6 +57,15 @@ def escape(value, emphasis: bool = True) -> str:
     return _UNIT_RE.sub(r"\1~\2", text)
 
 
+def _byline(pub: dict) -> Raw:
+    """Author list with the candidate's own name in bold when self_name is set."""
+    parts = pub.get("byline_parts")
+    if not parts:
+        return Raw(escape(pub.get("byline", ""), emphasis=False))
+    before, name, after = (escape(x, emphasis=False) for x in parts)
+    return Raw(rf"{before}\textbf{{{name}}}{after}")
+
+
 def _advisor(name: str) -> Raw:
     """Advisor name with a tie after Prof./Dr.: no sentence space or line break there."""
     return Raw(re.sub(r"\b(Prof|Dr)\. ", r"\1.~", escape(name or "", emphasis=False)))
@@ -125,7 +134,8 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "skills_last": bool(layout.get("skills_last", False)),
         "summary": resume.get("summary") if show_summary else "",
         "education": [{"school": e["school"], "degree": e["degree"], "dates": e["dates"],
-                       "gpa": e.get("gpa")} for e in resume.get("education", [])],
+                       "gpa": e.get("gpa"), "honors": e.get("honors") or []}
+                      for e in resume.get("education", [])],
         # A skill name never breaks across lines ("Grounding / DINO").
         "skills": [{"category": CATEGORY_LABELS.get(g["category"], g["category"]), "names": g["items"],
                     "names_tex": Raw(", ".join(escape(n).replace(" ", "~") for n in g["items"]))}
@@ -137,7 +147,7 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "education_title": "Education" if presentation == "research" else "EDUCATION",
         "projects_title": "Selected Projects" if presentation == "research" else "PROJECTS",
         "publications_title": "Publications" if presentation == "research" else "PUBLICATIONS",
-        "publications": [{"byline": p.get("byline", ""), "title": p["title"], "status": p["status"],
+        "publications": [{"byline": _byline(p), "title": p["title"], "status": p["status"],
                           "note": p.get("note", "")}
                          for p in resume.get("publications", [])],
         "skills_title": "Technical Skills" if presentation == "research" else "SKILLS",

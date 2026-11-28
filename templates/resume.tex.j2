@@ -139,11 +139,17 @@
 ((* if compact_education *))
     \begin{onecolentry}
         \textbf{((( e.school )))}, ((( e.degree )))((* if e.gpa *)); GPA: ((( e.gpa )))((* endif *))\hfill ((( e.dates )))\par
+((* if e.honors *))
+        ((( e.honors | join(', ') )))\par
+((* endif *))
     \end{onecolentry}
 ((* elif presentation == 'research' *))
     \begin{onecolentry}
         \textbf{((( e.school )))}\hfill ((( e.dates )))\par
         ((( e.degree )))((* if e.gpa *))\hfill GPA: ((( e.gpa )))((* endif *))\par
+((* if e.honors *))
+        ((( e.honors | join(', ') )))\par
+((* endif *))
     \end{onecolentry}
 ((* if not loop.last *))
     \vspace{4pt}
@@ -151,6 +157,9 @@
 ((* else *))
     \begin{twocolentry}{((( e.dates )))}
         \textbf{((( e.school )))}, ((( e.degree )))((* if e.gpa *)), \textbf{GPA:} ((( e.gpa )))((* endif *))\end{twocolentry}
+((* if e.honors *))
+    \begin{onecolentry}((( e.honors | join(', ') )))\end{onecolentry}
+((* endif *))
 ((* endif *))
 ((* endfor *))
 ((* if courses_in_education and courses *))
