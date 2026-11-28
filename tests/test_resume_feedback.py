@@ -276,3 +276,16 @@ def test_passed_planned_submission_needs_a_status_update(job, monkeypatch):
 def test_publication_titles_are_private_identifiers():
     ids = privacy.identifiers({"publications": [{"title": "Example Optics for Depth"}]})
     assert "example optics for depth" in ids
+
+
+def test_full_yaml_dates_in_the_profile_serialize(job, monkeypatch):
+    import datetime
+    edit_profile(add_publication(planned_submission="2026-12-04"))
+    path = core.DATA / "profile.yaml"
+    path.write_text(path.read_text().replace("planned_submission: '2026-12-04'",
+                                             "planned_submission: 2026-12-04"))
+    assert isinstance(core.load_profile()["publications"][0]["planned_submission"], datetime.date)
+    monkeypatch.setattr(master, "load", lambda: None)
+    monkeypatch.setattr(core, "llm_json", lambda *a, **k: good_packet())
+    tailor.draft(core.connect(), job["id"])  # must not raise on the date object
+    assert core.dumps({"d": datetime.date(2026, 12, 4)}) == '{\n  "d": "2026-12-04"\n}'

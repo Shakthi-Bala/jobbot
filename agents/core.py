@@ -564,8 +564,15 @@ def strict_schema(model: type) -> dict:
     return fix(schema)
 
 
+def _json_default(value: Any) -> str:
+    # YAML reads full dates (2026-12-04) as date objects; keep them as ISO text.
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def dumps(obj: Any) -> str:
-    return json.dumps(obj, ensure_ascii=False, indent=2)
+    return json.dumps(obj, ensure_ascii=False, indent=2, default=_json_default)
 
 
 def warn(msg: str) -> None:
