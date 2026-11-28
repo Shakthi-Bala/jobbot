@@ -20,7 +20,7 @@ PENDING_RE = re.compile(
     r"\b(?:currently|still|now)\s+(?:testing|evaluating|measuring|validating|benchmarking|tuning)\b"
     # a gerund clause that starts the bullet or follows ';' / ':' reads as a running test
     r"|(?:^|[;:]\s*)(?:testing|evaluating|validating|benchmarking|measuring)\s+(?!and\b)\w+"
-    r"|\b(?:is|are)\s+(?:(?:currently|still|being)\s+)*(?:tested|evaluated|validated|measured|benchmarked)\b"
+    r"|\b(?:is|are)\s+(?:(?:currently|still|being)\s+)+(?:tested|evaluated|validated|measured|benchmarked)\b"
     r"|\b(?:results?|evaluations?|tests?|testing|validation|measurements?)\s+"
     r"(?:are\s+|is\s+)?(?:pending|in\s+progress|ongoing|underway|forthcoming)\b"
     r"|\bto\s+be\s+(?:measured|evaluated|determined|reported|validated)\b",

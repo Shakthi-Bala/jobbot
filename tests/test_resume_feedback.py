@@ -174,6 +174,8 @@ def test_pending_results_flags_unfinished_claims(tmp_path, bullet):
     "Tested the planner on three warehouse layouts.",
     "Ran unit testing and integration testing in CI with GoogleTest.",
     "Reached 52% mIoU versus 47% for a copy-last baseline on 800 validation scenes.",
+    "I want to work on models that are tested on real vehicles, not only on benchmarks.",
+    "Each release is evaluated against the frozen benchmark.",
 ])
 def test_pending_results_allows_completed_work(tmp_path, bullet):
     assert pending_results.check(resume_with(tmp_path, bullet)) == []
