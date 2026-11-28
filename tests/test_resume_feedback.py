@@ -203,3 +203,8 @@ def test_typst_pdf_prints_the_advisor(job):
     text = subprocess.run(["pdftotext", "-layout", str(d / "resume.pdf"), "-"],
                           capture_output=True, text=True, check=True).stdout
     assert "Graduate Research Assistant, advised by Prof. Ada J. Lee" in text
+
+
+def test_unpublished_papers_are_private_paths():
+    assert privacy.inspect_blob(b"%PDF-1.7", "research_paper/draft.pdf", {}, {}, []) == [
+        "research_paper/draft.pdf: private file must not be tracked"]

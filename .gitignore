@@ -14,6 +14,8 @@ data/credentials.json
 data/token.json
 data/uploads/
 my_resume/
+# Unpublished papers and drafts: never public, never tracked
+research_paper/
 /*.pdf
 models.yaml
 out/
