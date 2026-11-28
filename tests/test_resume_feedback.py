@@ -215,7 +215,7 @@ def test_unpublished_papers_are_private_paths():
 def add_publication(status="in_preparation", **extra):
     def change(profile):
         profile["publications"] = [dict({"id": "R001", "title": "Example Optics for Depth",
-                                         "authors": "", "venue": "Example Conf 2027",
+                                         "authors": "A. Lee et al.", "venue": "Example Conf 2027",
                                          "status": status, "kind": "extended abstract"}, **extra)]
     return change
 
@@ -228,6 +228,9 @@ def test_publication_status_wording_comes_from_code():
         {"id": "R004", "title": "", "venue": "V 2027", "status": "submitted"}]})
     assert [tailor.publication_line(p) for p in pubs] == [
         "A. In preparation for V 2027.", "A. Lee, B. Kim. B. Under review at V 2027."]
+    etal = tailor.publications({"publications": [
+        {"id": "R005", "title": "D", "venue": "V 2027", "status": "submitted", "authors": "A. Lee et al."}]})
+    assert tailor.publication_line(etal[0]) == "A. Lee et al. D. Submitted to V 2027."
 
 
 def test_unknown_publication_status_is_refused():
@@ -244,23 +247,24 @@ def test_publications_reach_tagged_resume_json_and_typst_pdf(job):
     resume = json.loads((d / "resume.json").read_text())
     assert resume["publications"][0]["status"] == "In preparation for Example Conf 2027 (extended abstract)"
     assert resume["sections"].index("publications") == resume["sections"].index("experience") + 1
-    assert "### Example Optics for Depth. In preparation for Example Conf 2027 (extended abstract). [R001]" in (
+    assert "### A. Lee et al. Example Optics for Depth. In preparation for Example Conf 2027 (extended abstract). [R001]" in (
         d / "resume.tagged.md").read_text()
     tailor.render(d)
     text = subprocess.run(["pdftotext", "-layout", str(d / "resume.pdf"), "-"],
                           capture_output=True, text=True, check=True).stdout
     assert "PUBLICATIONS" in text and "In preparation for Example Conf 2027" in text
+    assert "A. Lee et al. Example Optics for Depth." in text and "al.." not in text
 
 
 def test_latex_prints_publications_section(tmp_path):
     resume = {"person": {"name": "A", "email": "", "phone": "", "location": "", "links": {}},
               "layout": {"presentation": "research"}, "summary": "", "courses": [],
               "education": [], "skills": [], "projects": [], "experience": [],
-              "publications": [{"authors": "", "title": "Example Optics for Depth",
+              "publications": [{"byline": "A. Lee et al.", "title": "Example Optics for Depth",
                                 "status": "In preparation for Example Conf 2027"}]}
     tex = latex.render_tex(resume, tmp_path / "r.tex").read_text()
     assert r"\section{Publications}" in tex
-    assert r"\textit{Example Optics for Depth}. In preparation for Example Conf 2027." in tex
+    assert r"A. Lee et al. \textit{Example Optics for Depth}. In preparation for Example Conf 2027." in tex
 
 
 def test_passed_planned_submission_needs_a_status_update(job, monkeypatch):

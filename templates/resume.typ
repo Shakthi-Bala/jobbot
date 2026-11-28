@@ -67,7 +67,7 @@
 #if pubs.len() > 0 [
   = Publications
   #for p in pubs [
-    #block(above: 0.28em, below: 0.28em)[#if p.authors != "" [#p.authors. ]#emph(p.title). #p.status.]
+    #block(above: 0.28em, below: 0.28em)[#if p.at("byline", default: "") != "" [#p.byline ]#emph(p.title). #p.status.]
   ]
 ]
 
