@@ -91,6 +91,8 @@
     #entry(e.school, e.dates,
       sub: e.degree + if e.gpa != "" { ", GPA " + e.gpa } else { "" },
       subright: e.location)
+    #let hon = e.at("honors", default: ())
+    #if hon.len() > 0 [#hon.join(", ") \ ]
     #if e.details.len() > 0 { list(..e.details) }
   ]
 ]

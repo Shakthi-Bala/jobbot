@@ -333,3 +333,26 @@ def test_self_name_must_appear_in_authors():
         tailor.publications({"publications": [{"id": "R001", "title": "A", "venue": "V",
                                                "status": "submitted", "authors": "A. Lee",
                                                "self_name": "A. Leee"}]})
+
+
+# ------------------------------------------------------------- education honors
+
+def test_education_honors_reach_tagged_json_latex_and_typst(job, tmp_path):
+    import subprocess
+    def change(profile):
+        profile["education"][0]["honors"] = ["Example Merit Scholarship"]
+    profile = edit_profile(change)
+    content = tailor.enforce(good_packet(), profile, job["id"], ["ROS 2"])
+    d = tailor.write_packet(job, content, profile, version=1)
+    resume = json.loads((d / "resume.json").read_text())
+    assert resume["education"][0]["honors"] == ["Example Merit Scholarship"]
+    assert "- Example Merit Scholarship [E001]" in (d / "resume.tagged.md").read_text()
+    tailor.render(d)
+    text = subprocess.run(["pdftotext", str(d / "resume.pdf"), "-"], capture_output=True,
+                          text=True, check=True).stdout
+    assert "Example Merit Scholarship" in text
+    for layout in ({"presentation": "research", "compact_education": True},
+                   {"presentation": "research"}, {"presentation": "classic"}):
+        data = dict(resume, layout=layout)
+        tex = latex.render_tex(data, tmp_path / "r.tex").read_text()
+        assert "Example Merit Scholarship" in tex

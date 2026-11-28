@@ -526,9 +526,11 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
             shown_dates = fmt_month(e["end"])
             if str(e["end"]) > core.today():
                 shown_dates = "Expected " + shown_dates
+        honors = [" ".join(str(h).split()) for h in (e.get("honors") or []) if str(h).strip()]
+        lines += [f"- {h} [{e['id']}]" for h in honors]
         edu_json.append({"degree": e["degree"], "school": e["school"], "dates": shown_dates,
                          "location": e.get("location", ""), "gpa": str(e.get("gpa") or ""),
-                         "details": details})
+                         "details": details, "honors": honors})
 
     def section(title: str, items: list[dict], kind: str) -> list[dict]:
         out = []

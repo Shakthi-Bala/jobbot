@@ -134,7 +134,8 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "skills_last": bool(layout.get("skills_last", False)),
         "summary": resume.get("summary") if show_summary else "",
         "education": [{"school": e["school"], "degree": e["degree"], "dates": e["dates"],
-                       "gpa": e.get("gpa")} for e in resume.get("education", [])],
+                       "gpa": e.get("gpa"), "honors": e.get("honors") or []}
+                      for e in resume.get("education", [])],
         # A skill name never breaks across lines ("Grounding / DINO").
         "skills": [{"category": CATEGORY_LABELS.get(g["category"], g["category"]), "names": g["items"],
                     "names_tex": Raw(", ".join(escape(n).replace(" ", "~") for n in g["items"]))}
