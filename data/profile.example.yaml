@@ -99,6 +99,15 @@ experience:
     verifier: "Advisor name (for your reference only, never sent)"
     # advisor: "Prof. Example Advisor"   # printed in the heading: "Title, advised by ..."
 
+# publications:                       # rendered by code; status sets the wording
+#   - id: R001
+#     title: "Paper title exactly as submitted"
+#     authors: "A. Example, B. Advisor"  # confirm order; leave empty until settled
+#     venue: "Example Conference 2027"
+#     status: in_preparation          # in_preparation | submitted | under_review | accepted | published
+#     kind: extended abstract         # optional
+#     planned_submission: 2026-12-01  # checks fail once this passes until status is updated
+
 projects:
   # Add `resume_exclude: true` to any entry that should never appear on a resume.
   - id: P001

@@ -40,7 +40,7 @@ PRIVATE_PATHS = ('.env', 'data/profile.yaml', 'data/answers_bank.yaml', 'data/cr
                  'data/approved_bullets.yaml', 'data/decisions.tsv', 'data/daily_log.md',
                  'data/weekly_review.md', 'data/run.log', 'data/applications.xlsx',
                  'data/applications.edits.json',
-                 '.streamlit/secrets.toml', 'my_resume/', 'data/uploads/', 'out/')
+                 '.streamlit/secrets.toml', 'my_resume/', 'research_paper/', 'data/uploads/', 'out/')
 
 
 def _clean(value) -> str:
@@ -90,6 +90,8 @@ def identifiers(profile: dict) -> dict[str, str]:
             add(parts[1], "account handle")
         elif host.endswith(".github.io"):
             add(host.removesuffix(".github.io"), "account handle")
+    for entry in profile.get("publications", []) or []:
+        add(entry.get("title"), "unpublished or publication title")
     for entry in profile.get("education", []) or []:
         add(entry.get("school"), "school")
         add((entry.get("thesis") or {}).get("title"), "thesis title")
