@@ -137,7 +137,8 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "education_title": "Education" if presentation == "research" else "EDUCATION",
         "projects_title": "Selected Projects" if presentation == "research" else "PROJECTS",
         "publications_title": "Publications" if presentation == "research" else "PUBLICATIONS",
-        "publications": [{"byline": p.get("byline", ""), "title": p["title"], "status": p["status"]}
+        "publications": [{"byline": p.get("byline", ""), "title": p["title"], "status": p["status"],
+                          "note": p.get("note", "")}
                          for p in resume.get("publications", [])],
         "skills_title": "Technical Skills" if presentation == "research" else "SKILLS",
         "experience": experience,
