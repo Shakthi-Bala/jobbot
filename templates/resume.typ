@@ -62,6 +62,15 @@
   ]
 ]
 
+// ---- publications -----------------------------------------------------------
+#let pubs = d.at("publications", default: ())
+#if pubs.len() > 0 [
+  = Publications
+  #for p in pubs [
+    #block(above: 0.28em, below: 0.28em)[#if p.authors != "" [#p.authors. ]#emph(p.title). #p.status.]
+  ]
+]
+
 // ---- projects ---------------------------------------------------------------
 #if d.projects.len() > 0 [
   = Projects

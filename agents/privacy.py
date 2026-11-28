@@ -90,6 +90,8 @@ def identifiers(profile: dict) -> dict[str, str]:
             add(parts[1], "account handle")
         elif host.endswith(".github.io"):
             add(host.removesuffix(".github.io"), "account handle")
+    for entry in profile.get("publications", []) or []:
+        add(entry.get("title"), "unpublished or publication title")
     for entry in profile.get("education", []) or []:
         add(entry.get("school"), "school")
         add((entry.get("thesis") or {}).get("title"), "thesis title")

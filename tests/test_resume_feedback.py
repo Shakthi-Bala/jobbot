@@ -208,3 +208,71 @@ def test_typst_pdf_prints_the_advisor(job):
 def test_unpublished_papers_are_private_paths():
     assert privacy.inspect_blob(b"%PDF-1.7", "research_paper/draft.pdf", {}, {}, []) == [
         "research_paper/draft.pdf: private file must not be tracked"]
+
+
+# ------------------------------------------------------------- publications
+
+def add_publication(status="in_preparation", **extra):
+    def change(profile):
+        profile["publications"] = [dict({"id": "R001", "title": "Example Optics for Depth",
+                                         "authors": "", "venue": "Example Conf 2027",
+                                         "status": status, "kind": "extended abstract"}, **extra)]
+    return change
+
+
+def test_publication_status_wording_comes_from_code():
+    pubs = tailor.publications({"publications": [
+        {"id": "R001", "title": "A", "venue": "V 2027", "status": "in_preparation"},
+        {"id": "R002", "title": "B", "venue": "V 2027", "status": "under_review", "authors": "A. Lee, B. Kim"},
+        {"id": "R003", "title": "C", "venue": "V 2027", "status": "accepted", "resume_exclude": True},
+        {"id": "R004", "title": "", "venue": "V 2027", "status": "submitted"}]})
+    assert [tailor.publication_line(p) for p in pubs] == [
+        "A. In preparation for V 2027.", "A. Lee, B. Kim. B. Under review at V 2027."]
+
+
+def test_unknown_publication_status_is_refused():
+    with pytest.raises(core.JobbotError):
+        tailor.publications({"publications": [{"id": "R001", "title": "A", "venue": "V",
+                                               "status": "basically_accepted"}]})
+
+
+def test_publications_reach_tagged_resume_json_and_typst_pdf(job):
+    import subprocess
+    profile = edit_profile(add_publication())
+    content = tailor.enforce(good_packet(), profile, job["id"], ["ROS 2"])
+    d = tailor.write_packet(job, content, profile, version=1)
+    resume = json.loads((d / "resume.json").read_text())
+    assert resume["publications"][0]["status"] == "In preparation for Example Conf 2027 (extended abstract)"
+    assert resume["sections"].index("publications") == resume["sections"].index("experience") + 1
+    assert "### Example Optics for Depth. In preparation for Example Conf 2027 (extended abstract). [R001]" in (
+        d / "resume.tagged.md").read_text()
+    tailor.render(d)
+    text = subprocess.run(["pdftotext", "-layout", str(d / "resume.pdf"), "-"],
+                          capture_output=True, text=True, check=True).stdout
+    assert "PUBLICATIONS" in text and "In preparation for Example Conf 2027" in text
+
+
+def test_latex_prints_publications_section(tmp_path):
+    resume = {"person": {"name": "A", "email": "", "phone": "", "location": "", "links": {}},
+              "layout": {"presentation": "research"}, "summary": "", "courses": [],
+              "education": [], "skills": [], "projects": [], "experience": [],
+              "publications": [{"authors": "", "title": "Example Optics for Depth",
+                                "status": "In preparation for Example Conf 2027"}]}
+    tex = latex.render_tex(resume, tmp_path / "r.tex").read_text()
+    assert r"\section{Publications}" in tex
+    assert r"\textit{Example Optics for Depth}. In preparation for Example Conf 2027." in tex
+
+
+def test_passed_planned_submission_needs_a_status_update(job, monkeypatch):
+    from checks import required_content
+    profile = edit_profile(add_publication(planned_submission="2020-01-01"))
+    content = tailor.enforce(good_packet(), profile, job["id"], ["ROS 2"])
+    d = tailor.write_packet(job, content, profile, version=1)
+    assert any("planned_submission date has passed" in p for p in required_content.check(d))
+    edit_profile(add_publication(planned_submission="2999-01-01"))
+    assert not any("planned_submission" in p for p in required_content.check(d))
+
+
+def test_publication_titles_are_private_identifiers():
+    ids = privacy.identifiers({"publications": [{"title": "Example Optics for Depth"}]})
+    assert "example optics for depth" in ids

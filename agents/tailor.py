@@ -71,10 +71,46 @@ RESULT_FRAMING_GUIDANCE = (
     "publication.\n"
     "- Skill names must be unambiguous (\"Spatio-Temporal Transformers\" or \"Hugging "
     "Face Transformers\", not \"Transformers\").\n"
+    "- Publications are rendered by code from the profile with their status. A bullet may "
+    "say a paper is in preparation for a venue only when the profile says so; never call a "
+    "planned submission submitted, under review or accepted.\n"
     "- Entry headings name advisors when the profile supplies `advisor`; the renderer "
     "adds them, so do not repeat the advisor in bullets. Never derive an advisor from "
     "`verifier`.\n"
 )
+
+
+PUBLICATION_STATUS = {
+    "in_preparation": "In preparation for {venue}",
+    "submitted": "Submitted to {venue}",
+    "under_review": "Under review at {venue}",
+    "accepted": "Accepted to {venue}",
+    "published": "{venue}",
+}
+
+
+def publications(profile: dict) -> list[dict]:
+    """Publication lines rendered by code. Status wording comes only from the profile's
+    `status` field, so no writer can turn a planned submission into a submitted paper."""
+    out = []
+    for p in profile.get("publications") or []:
+        if excluded(p) or not p.get("title"):
+            continue
+        status = p.get("status")
+        if status not in PUBLICATION_STATUS or not p.get("venue"):
+            raise core.JobbotError(
+                f"publication {p.get('id')}: status must be one of {sorted(PUBLICATION_STATUS)} "
+                "and venue is required")
+        text = PUBLICATION_STATUS[status].format(venue=p["venue"])
+        if p.get("kind"):
+            text += f" ({p['kind']})"
+        out.append({"ref_id": p.get("id", ""), "title": p["title"],
+                    "authors": p.get("authors") or "", "status": text})
+    return out
+
+
+def publication_line(pub: dict) -> str:
+    return (f"{pub['authors']}. " if pub["authors"] else "") + f"{pub['title']}. {pub['status']}."
 
 
 def excluded(entry: dict) -> bool:
@@ -160,7 +196,7 @@ def draft(conn, job_id: str, feedback: list[dict | str] | None = None) -> Tailor
     user = (
         "## Profile (the ONLY source of facts)\n" + core.dumps({
             k: profile.get(k) for k in
-            ("person", "education", "experience", "projects", "skills", "facts")
+            ("person", "education", "experience", "projects", "skills", "facts", "publications")
         })
         + "\n\n## Answers bank (approved by the candidate; cite as answer_bank_keys)\n"
         + core.dumps(core.load_answers_bank())
@@ -502,6 +538,10 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
         return out
 
     exp_json = section("Experience", content["experience"], "experience")
+    pubs = publications(profile)
+    if pubs:
+        lines.extend(["", "## Publications"])
+        lines.extend(f"### {publication_line(p)} [{p['ref_id']}]" for p in pubs)
     proj_json = section("Projects", content["projects"], "project")
     groups: dict[str, list[dict]] = {}
     display_groups = profile.get('preferences', {}).get('resume_skill_groups', {})
@@ -539,8 +579,9 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
         "summary": summary["text"] if summary else "",
         "courses": ((profile.get("education") or [{}])[0].get("coursework", []) or [])
         if profile.get("preferences", {}).get("resume_coursework", True) else [],
-        "sections": ["summary", "skills", "experience", "projects", "education"],
-        "education": edu_json, "experience": exp_json, "projects": proj_json,
+        "sections": ["summary", "skills", "experience"] + (["publications"] if pubs else [])
+        + ["projects", "education"],
+        "education": edu_json, "experience": exp_json, "publications": pubs, "projects": proj_json,
         "skills": [{"category": c, "items": [sk["skill"] for sk in items]}
                    for c, items in groups.items()],
     }
@@ -626,13 +667,16 @@ def render(d: Path) -> list[Path]:
             (d / "resume.typ").unlink(missing_ok=True)  # the LaTeX PDF is the resume
             data = json.loads((d / "resume.json").read_text())
             ctx = latex.context(data)
-            data["sections"] = (["education", "experience", "projects", "skills"]
+            data["sections"] = (["education", "experience", "publications", "projects", "skills"]
                                 if data.get("layout", {}).get("skills_last") else
-                                ["education", "skills", "experience", "projects"])
+                                ["education", "skills", "experience", "publications", "projects"])
+            if not data.get("publications"):
+                data["sections"].remove("publications")
             if show_summary and data.get("summary"):
                 data["sections"].insert(0, "summary")
             data["section_headings"] = {name: ctx[f"{name}_title"]
-                                        for name in ("education", "experience", "projects", "skills")}
+                                        for name in ("education", "experience", "publications",
+                                                     "projects", "skills")}
             # Keep the render description in sync with what the PDF includes.
             if not show_summary:
                 data["summary"] = ""

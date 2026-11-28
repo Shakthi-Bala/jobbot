@@ -189,6 +189,14 @@
 ((* endfor *))
 ((* endif *))
 
+((* if publications *))
+    \section{((( publications_title )))}
+((* for p in publications *))
+    \begin{onecolentry}((* if p.authors *))((( p.authors ))). ((* endif *))\textit{((( p.title )))}. ((( p.status ))).\end{onecolentry}
+((* endfor *))
+    \vspace{((( entry_gap_pt )))pt}
+((* endif *))
+
 ((* if projects *))
     \section{((( projects_title )))}
 ((* for p in projects *))
