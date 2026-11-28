@@ -22,6 +22,11 @@ Before approving the copy, check these concrete failure modes:
 - Numbers show scale or range without explaining an outcome. Do not reward every number as impact.
 - A generic coursework project or broad skills list occupies space better used by stronger evidence or clearer separation.
 - The same evidence is repeated in skills, experience and projects without adding information.
+- A still-running evaluation or a placeholder appears as a result. Ask for the completed work to lead and send the missing measurement to `needs_new_evidence`.
+- A non-standard metric lacks its definition, unit, evaluation size or comparator in the same bullet, or is written as a `Label: value` fragment.
+- A bullet names only a task (a migration, a pipeline) without a supported outcome. Use an existing fact if one supplies it; otherwise list the outcome under `needs_new_evidence`.
+- A research project hides its idea behind implementation detail, or claims the idea ("Proposed") without a fact establishing the candidate originated it.
+- A research role omits the advisor the profile supplies (`advisor`), or a bullet repeats the advisor already shown in the heading.
 
 Prioritize structural and sentence-level revisions over score polishing. Judge the rendered page, not merely whether checks pass. Respect the fixed 11-point, single-spaced body. A reviewer who only sees extracted text must not claim to have inspected visual layout.
 

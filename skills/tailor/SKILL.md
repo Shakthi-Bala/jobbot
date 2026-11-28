@@ -21,6 +21,20 @@ Every posting gets the same standard of page, whatever the role family. Work in 
 
 A bullet is ready when a skeptical engineer on the hiring team could ask "how do you know?" and the bullet already answers: what was measured, on what, against what.
 
+## Result framing (applies to every resume)
+
+These rules come from reviewer feedback on rendered resumes. The `pending_results` check enforces the first one.
+
+- **No pending results on the page.** A still-running evaluation ("testing range estimates up to 10 m", "currently evaluating") reads as unfinished, and a copied placeholder such as `[X m]`, TBD or XX is never acceptable. Lead with the completed system, method and deployment; put the missing measurement in `rationale`. When the profile supplies the measurement, rebuild the entry around it: one lead bullet joining the built system, the candidate's method and the measured result with its conditions, merging bullets that only described parts of it.
+- **Define the metric where it appears.** A non-standard score needs what it measures or combines, its unit, the evaluation size and the comparator in the same bullet: "0.81 composite pick score (lift and hold stability, 12 objects) vs. 0.70 for the best single model", not "ensemble 0.81; best model 0.70". Write sentences with a verb, not `Label: value` fragments.
+- **Tasks need outcomes.** "Migrated the stack to ROS 2" or "built a voice-to-target pipeline" describes a task. Add the supported outcome: success rate, end-to-end latency, sim-to-real success, or what the work enabled. When no fact supplies one, keep the bullet short, place it after measured work and list the missing outcome in `rationale`. Never invent it.
+- **Research projects lead with the idea.** State the idea and why it works, then the result against its baseline and evaluation set. "Proposed" or any claim to the idea requires a cited fact establishing that the candidate originated it; otherwise write "Built" or "Implemented". Name a comparison to a published method only when a fact supplies it.
+- **Lead with a finding when the finding is the result.** If the evidence shows something surprising (a simpler model beat a fused one on the end metric), open with the finding and its numbers, keeping team and synthetic-data attribution.
+- **Coursework earns no default space.** A course lab that re-implements textbook algorithms without an owned result gives its space to stronger evidence. Entries marked `resume_exclude: true` in the profile never appear; code drops them.
+- **Advisors are part of the heading.** When an experience entry has `advisor`, the renderer prints "Title, advised by …". Do not repeat it in bullets, and never use `verifier` as an advisor.
+
+"Preserve ongoing-work status" means never presenting unfinished work as complete. It does not mean printing the unfinished result: omit the pending clause and keep the completed parts.
+
 ## Editorial rules
 
 - XYZ is a standing writing rule for every newly generated resume, using [Laszlo Bock's accomplishment/measurement/method guidance](https://www.linkedin.com/pulse/20140929001534-24454816-my-personal-formula-for-a-better-resume). Use natural sentences, not literal X/Y/Z labels or repeated formula wording. Do not force a fabricated result into a supporting implementation bullet.

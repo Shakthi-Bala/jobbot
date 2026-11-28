@@ -35,6 +35,59 @@ XYZ_GUIDANCE = (
     "limitations, ongoing-work status and physical versus simulated boundaries.\n"
 )
 
+RESULT_FRAMING_GUIDANCE = (
+    "## Result framing (standing writing rule)\n"
+    "- Pending results stay off the page. Never write a still-running evaluation as a "
+    "result (\"testing range estimates up to 10 m\", \"currently evaluating\"), and never "
+    "copy a placeholder such as [X m], TBD or XX. Lead the entry with the completed "
+    "system, method and deployment, and record the missing measurement in rationale. "
+    "When the profile later supplies the measurement, rebuild the entry around it: one "
+    "lead bullet joining the built system, the candidate's method and the measured "
+    "result with its conditions.\n"
+    "- Define every non-standard metric in the bullet that uses it: what it measures or "
+    "combines, its unit, the evaluation size and the comparator (\"0.81 composite pick "
+    "score (lift and hold stability, 12 objects) vs. 0.70 for the best single model\", "
+    "not \"ensemble 0.81; best model 0.70\"). Write full sentences with a verb, not "
+    "\"Label: value\" fragments.\n"
+    "- A bullet that only names a task (\"Migrated X to ROS 2\", \"Built a pipeline\") needs "
+    "its supported outcome: success rate, latency, sim-to-real success, or what the work "
+    "enabled. If no fact supplies one, keep the bullet short, order it after measured "
+    "work, and list the missing outcome in rationale. Never invent an outcome.\n"
+    "- For a research project, lead with the idea and why it works, then the result "
+    "against its baseline. Say \"Proposed\" or claim the idea only when a cited fact "
+    "establishes that the candidate originated it; otherwise use \"Built\" or "
+    "\"Implemented\".\n"
+    "- When the strongest evidence is a finding (for example, a simpler model beat a "
+    "fused one on the end metric), lead with the finding and its numbers.\n"
+    "- Standard coursework that re-implements textbook algorithms without an owned "
+    "result loses its space to stronger evidence. A planned submission is not a "
+    "publication.\n"
+    "- Entry headings name advisors when the profile supplies `advisor`; the renderer "
+    "adds them, so do not repeat the advisor in bullets. Never derive an advisor from "
+    "`verifier`.\n"
+)
+
+
+def excluded(entry: dict) -> bool:
+    """profile entries marked `resume_exclude: true` never reach a resume."""
+    return bool(entry.get("resume_exclude"))
+
+
+def resume_profile(profile: dict) -> dict:
+    """The profile as the writers may see it: excluded entries removed."""
+    out = dict(profile)
+    for section in ("experience", "projects"):
+        out[section] = [e for e in profile.get(section, []) or [] if not excluded(e)]
+    return out
+
+
+def heading_for(src: dict, kind: str) -> str:
+    """Tagged-markdown heading for one entry. Experience headings carry the advisor."""
+    if kind != "experience":
+        return src["name"]
+    title = src["title"] + (f", advised by {src['advisor']}" if src.get("advisor") else "")
+    return f"{title}, {src['org']}"
+
 
 def fmt_month(value) -> str:
     s = str(value or "").strip()
@@ -89,7 +142,7 @@ def packet_dir(job_id: str) -> Path:
 # ------------------------------------------------------------- drafting
 
 def draft(conn, job_id: str, feedback: list[dict | str] | None = None) -> TailoredPacket:
-    profile = core.load_profile()
+    profile = resume_profile(core.load_profile())
     job = core.get_job(conn, job_id)
     fit = conn.execute("SELECT * FROM fit WHERE job_id=?", (job_id,)).fetchone()
     parsed = json.loads(job["parsed_json"] or "{}")
@@ -115,7 +168,7 @@ def draft(conn, job_id: str, feedback: list[dict | str] | None = None) -> Tailor
     )
     from . import ats, master
     pages, why = decide_pages(job, parsed, profile)
-    user += "\n\n" + XYZ_GUIDANCE
+    user += "\n\n" + XYZ_GUIDANCE + "\n" + RESULT_FRAMING_GUIDANCE
     user += (f"\n\n## Page budget: {pages} page(s) ({why}). "
              + ((f"Include at least {prefs['resume_min_projects']} distinct relevant projects; "
                  "balance their detail with experience and the requested skills/coursework."
@@ -137,7 +190,8 @@ def draft(conn, job_id: str, feedback: list[dict | str] | None = None) -> Tailor
              + "\n\n## Posting keywords with NO evidence in the profile (never claim these)\n"
              + core.untrusted("unsupported_keywords", ", ".join(kw["gap"]) or "none"))
     from . import bank
-    approved = bank.load(profile)
+    eligible = {e["id"] for e in profile["experience"] + profile["projects"]}
+    approved = {ref: b for ref, b in bank.load(profile).items() if ref in eligible}
     if approved:
         user += ("\n\n## Approved wording (the candidate accepted these bullets on a rendered page)\n"
                  "This is the quality bar and the default source wording. Reuse approved bullets "
@@ -273,6 +327,10 @@ def enforce(packet: TailoredPacket, profile: dict, job_id: str,
         src = next((e for e in profile.get(section, []) if e["id"] == entry.ref_id), None)
         if not src or entry.ref_id in seen_entries:
             core.log_decision("tailor", job_id, "dropped_entry", f"unknown ref {entry.ref_id}")
+            return None
+        if excluded(src):
+            core.log_decision("tailor", job_id, "dropped_entry",
+                              f"{entry.ref_id} is marked resume_exclude in the profile")
             return None
         allowed = set(src.get("facts", [])) & known
         bullets = []
@@ -416,18 +474,19 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
 
     def section(title: str, items: list[dict], kind: str) -> list[dict]:
         out = []
+        items = [i for i in items if not excluded(entries[i["ref_id"]])]
         if items:
             lines.extend(["", f"## {title}"])
         for item in items:
             src = entries[item["ref_id"]]
-            heading = (f"{src['title']}, {src['org']}" if kind == "experience"
-                       else src["name"])
+            heading = heading_for(src, kind)
             lines.append(f"### {heading}, {dates(src)} [{src['id']}]")
             lines.extend(f"- {b['text']} {tags(b['fact_ids'])}" for b in item["bullets"])
             out.append({"ref_id": item['ref_id'], "heading": heading, "title": src.get("title", src.get("name", "")),
                         "org": src.get("org", ""), "location": src.get("location", ""),
                         "employer": src.get("employer", src.get("org", "")),
                         "team": src.get("team", ""),
+                        "advisor": src.get("advisor", "") if kind == "experience" else "",
                         "dates": dates(src), "links": src.get("links", {}) or {},
                         "focus": src.get("focus"), "tools": src.get("tools") or [],
                         "bullets": [b["text"] for b in item["bullets"]]})

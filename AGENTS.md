@@ -14,6 +14,14 @@ gap. Never invent metrics or remove attribution, disclosure or evaluation limits
 to fill the formula. Existing bullets may be rephrased while preserving their facts
 and caveats; new wording still requires review.
 
+The result-framing rules in `skills/tailor/SKILL.md` apply to every resume, including
+batch scripts that reuse blocks from earlier resumes: print advisors from the profile's
+`advisor` field, never print a pending result or placeholder, define unfamiliar metrics
+with their comparator, give task bullets a supported outcome or record the gap, lead
+research projects with the idea (claimed only when a fact establishes it), and skip
+entries marked `resume_exclude: true`. Earlier approved wording that breaks a rule is
+rewritten, not copied. Run `checks/pending_results.py` on every packet.
+
 When `networking.include_with_resume` is true in the candidate's private profile,
 every request for resumes or application packets also includes relevant professional
 contacts and short personalized outreach drafts. Use the `resume-with-contacts`

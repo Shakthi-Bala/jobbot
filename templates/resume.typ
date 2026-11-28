@@ -56,7 +56,8 @@
 #if d.experience.len() > 0 [
   = Experience
   #for x in d.experience [
-    #entry(x.title, x.dates, sub: x.org, subright: x.location)
+    #let adv = x.at("advisor", default: "")
+    #entry(if adv != "" [#x.title, advised by #adv] else [#x.title], x.dates, sub: x.org, subright: x.location)
     #list(..x.bullets)
   ]
 ]

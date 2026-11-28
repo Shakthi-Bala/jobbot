@@ -174,7 +174,7 @@
     \begin{onecolentry}\textbf{((( x.employer )))}\end{onecolentry}
 ((* endif *))
     \begin{twocolentry}{((( x.dates )))}
-        ((* if x.team *))\textbf{((( x.team )))} | ((* endif *))\textit{((( x.title )))}\end{twocolentry}
+        ((* if x.team *))\textbf{((( x.team )))} | ((* endif *))\textit{((( x.title )))}((* if x.advisor *)), advised by ((( x.advisor )))((* endif *))\end{twocolentry}
 ((* if x.focus *))
     \place{Research Focus: ((( x.focus )))}
 ((* endif *))

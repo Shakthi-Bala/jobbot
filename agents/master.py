@@ -26,14 +26,14 @@ def load() -> dict | None:
 
 
 def draft() -> Path:
-    profile = core.load_profile()
+    profile = tailor.resume_profile(core.load_profile())
     result = core.llm_json(
         "writing", core.system_prompt("master"),
         "## Profile (the ONLY source of facts)\n" + core.dumps({
             k: profile.get(k) for k in
             ("person", "education", "experience", "projects", "skills", "facts", "targets")})
         + "\n\n## Preferences\n" + core.dumps(profile.get("preferences", {}))
-        + "\n\n" + tailor.XYZ_GUIDANCE,
+        + "\n\n" + tailor.XYZ_GUIDANCE + "\n" + tailor.RESULT_FRAMING_GUIDANCE,
         MasterResume, max_tokens=32000)
     data = enforce(result, profile)
     PATH.write_text("# Master resume: written by the master agent, checked against profile.yaml.\n"
@@ -44,7 +44,8 @@ def draft() -> Path:
 
 def enforce(result: MasterResume, profile: dict) -> dict:
     """Same rule as tailoring: a bullet may only cite facts of the entry it sits under."""
-    entries = {e["id"]: e for e in profile.get("experience", []) + profile.get("projects", [])}
+    entries = {e["id"]: e for e in profile.get("experience", []) + profile.get("projects", [])
+               if not tailor.excluded(e)}
     known = core.profile_ids(profile)
     out_entries = {}
     for e in result.entries:
@@ -79,7 +80,7 @@ def content_for(master: dict, profile: dict, family: str | None) -> dict:
             if family:
                 bullets = [b for b in bullets if family in b.get("families", [])]
                 bullets = bullets[:MAX_BULLETS[kind]]
-            if ref not in entries:
+            if ref not in entries or tailor.excluded(entries[ref]):
                 continue
             # The profile may have changed since the master was written: keep only
             # bullets whose facts still belong to this entry.
@@ -107,7 +108,7 @@ def content_for(master: dict, profile: dict, family: str | None) -> dict:
 def render(family: str | None = None) -> dict:
     import sys
     sys.path.insert(0, str(core.ROOT))
-    from checks import banned_phrases, fact_ids, length_limits, numbers_match, ats_parse
+    from checks import banned_phrases, fact_ids, length_limits, numbers_match, ats_parse, pending_results
 
     master, profile = load(), core.load_profile()
     if not master:
@@ -122,7 +123,8 @@ def render(family: str | None = None) -> dict:
         (d / name).unlink(missing_ok=True)
     tailor.render(d)
     checks = {"fact_ids": fact_ids.check, "numbers_match": numbers_match.check,
-              "banned_phrases": banned_phrases.check, "ats_parse": ats_parse.check}
+              "banned_phrases": banned_phrases.check, "ats_parse": ats_parse.check,
+              "pending_results": pending_results.check}
     if family:  # the full master is allowed to run long
         checks["length_limits"] = length_limits.check
     results = {name: fn(d) for name, fn in checks.items()}

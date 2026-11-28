@@ -1,0 +1,188 @@
+"""Reviewer feedback encoded for every resume: advisors in headings, excluded entries,
+result-framing guidance in both drafting paths, and no pending results on the page."""
+import json
+
+import pytest
+import yaml
+
+from agents import bank, core, latex, master, privacy, tailor
+from agents.schemas import MasterResume
+from checks import pending_results, run_all
+from tests.test_checks import good_packet
+
+
+def edit_profile(change) -> dict:
+    path = core.DATA / "profile.yaml"
+    profile = yaml.safe_load(path.read_text())
+    change(profile)
+    path.write_text(yaml.safe_dump(profile, sort_keys=False, allow_unicode=True))
+    return core.load_profile()
+
+
+def entry(profile: dict, ref: str) -> dict:
+    return next(e for e in profile["experience"] + profile["projects"] if e["id"] == ref)
+
+
+def set_advisor(profile):
+    entry(profile, "X001")["advisor"] = "Prof. Ada J. Lee"
+
+
+def exclude_p001(profile):
+    entry(profile, "P001")["resume_exclude"] = True
+
+
+# ------------------------------------------------------------- drafting prompts
+
+def test_tailored_draft_gets_framing_rules_and_never_sees_excluded_entries(job, monkeypatch):
+    edit_profile(exclude_p001)
+    approved = {"P001": [{"text": "Implemented an Open3D filter", "fact_ids": ["F001"]}],
+                "X001": [{"text": "Built a ROS 2 perception pipeline", "fact_ids": ["F003"]}]}
+    monkeypatch.setattr(bank, "load", lambda profile: approved)
+    monkeypatch.setattr(master, "load", lambda: None)
+    seen = {}
+
+    def model(role, system, user, schema, **kwargs):
+        seen.update(system=system, user=user)
+        return good_packet()
+
+    monkeypatch.setattr(core, "llm_json", model)
+    tailor.draft(core.connect(), job["id"])
+
+    assert tailor.RESULT_FRAMING_GUIDANCE in seen["user"]
+    assert tailor.XYZ_GUIDANCE in seen["user"]
+    assert "Pending results stay off the page" in seen["user"]
+    assert "No pending results on the page" in seen["system"]
+    assert "Synthetic warehouse point-cloud filtering" not in seen["user"]
+    assert "Implemented an Open3D filter" not in seen["user"]
+    assert "Built a ROS 2 perception pipeline" in seen["user"]
+
+
+def test_master_draft_gets_framing_rules_and_skips_excluded_entries(env, monkeypatch):
+    edit_profile(exclude_p001)
+    seen = {}
+
+    def model(role, system, user, schema, **kwargs):
+        seen.update(system=system, user=user)
+        return MasterResume(entries=[], summaries=[], families=[])
+
+    monkeypatch.setattr(core, "llm_json", model)
+    master.draft()
+    assert tailor.RESULT_FRAMING_GUIDANCE in seen["user"]
+    assert "result-framing rules" in seen["system"]
+    assert "Synthetic warehouse point-cloud filtering" not in seen["user"]
+
+
+def test_master_content_skips_excluded_entries(env):
+    profile = edit_profile(exclude_p001)
+    bank_data = {"families": {}, "summaries": {}, "entries": {
+        "P001": [{"text": "Implemented an Open3D filter", "fact_ids": ["F001"], "priority": 1}],
+        "P002": [{"text": "Trained a segmentation baseline", "fact_ids": ["F002"], "priority": 1}]}}
+    content = master.content_for(bank_data, profile, None)
+    assert [p["ref_id"] for p in content["projects"]] == ["P002"]
+
+
+# ------------------------------------------------------------- enforcement
+
+def test_enforce_and_writer_drop_excluded_entries(job):
+    profile = edit_profile(exclude_p001)
+    content = tailor.enforce(good_packet(), profile, job["id"], ["ROS 2"])
+    assert "P001" not in [p["ref_id"] for p in content["projects"]]
+    assert "P002" in [p["ref_id"] for p in content["projects"]]
+    # A master or hand-built packet that still names the entry is filtered on write.
+    content["projects"].append({"ref_id": "P001", "bullets": [
+        {"text": "Implemented an Open3D point-cloud filter", "fact_ids": ["F001"]}]})
+    d = tailor.write_packet(job, content, profile, version=1)
+    resume = json.loads((d / "resume.json").read_text())
+    assert "P001" not in [p["ref_id"] for p in resume["projects"]]
+    assert "### Synthetic warehouse point-cloud filtering" not in (d / "resume.tagged.md").read_text()
+
+
+# ------------------------------------------------------------- advisors
+
+def test_advisor_reaches_heading_and_resume_json(job):
+    profile = edit_profile(set_advisor)
+    content = tailor.enforce(good_packet(), profile, job["id"], ["ROS 2"])
+    d = tailor.write_packet(job, content, profile, version=1)
+    x = json.loads((d / "resume.json").read_text())["experience"][0]
+    assert x["advisor"] == "Prof. Ada J. Lee"
+    assert "Graduate Research Assistant, advised by Prof. Ada J. Lee, Example Perception Lab" in (
+        d / "resume.tagged.md").read_text()
+
+
+def test_no_advisor_means_no_attribution_and_verifier_is_never_used(job):
+    profile = core.load_profile()
+    assert entry(profile, "X001").get("verifier")
+    content = tailor.enforce(good_packet(), profile, job["id"], ["ROS 2"])
+    d = tailor.write_packet(job, content, profile, version=1)
+    assert json.loads((d / "resume.json").read_text())["experience"][0]["advisor"] == ""
+    assert "advised by" not in (d / "resume.tagged.md").read_text()
+    assert "Advisor name" not in (d / "resume.json").read_text()
+
+
+def test_latex_prints_advisor_after_title_with_a_tie(tmp_path):
+    resume = {"person": {"name": "A", "email": "", "phone": "", "location": "", "links": {}},
+              "layout": {"presentation": "research"}, "summary": "", "courses": [],
+              "education": [], "skills": [], "projects": [],
+              "experience": [
+                  {"title": "Student Researcher", "org": "U, Lab", "employer": "U", "team": "Lab",
+                   "advisor": "Prof. Ada J. Lee", "dates": "Jan 2026 – Present", "bullets": ["Built x"]},
+                  {"title": "Intern", "org": "Co", "employer": "Co", "team": "", "advisor": "",
+                   "dates": "2025", "bullets": ["Did y"]}]}
+    tex = latex.render_tex(resume, tmp_path / "r.tex").read_text()
+    assert r"\textbf{Lab} | \textit{Student Researcher}, advised by Prof.~Ada J. Lee" in tex
+    assert tex.count("advised by") == 1
+
+
+def test_typst_template_reads_the_advisor():
+    template = (core.TEMPLATES / "resume.typ").read_text()
+    assert 'x.at("advisor", default: "")' in template and "advised by" in template
+
+
+def test_advisor_names_are_private_identifiers():
+    ids = privacy.identifiers({"experience": [{"advisor": "Prof. Ada J. Lee"}]})
+    assert ids["prof. ada j. lee"] == "advisor"
+
+
+# ------------------------------------------------------------- pending results
+
+def resume_with(tmp_path, *bullets):
+    (tmp_path / "resume.json").write_text(json.dumps({
+        "summary": "", "experience": [{"heading": "Researcher, Lab", "bullets": list(bullets)}],
+        "projects": []}))
+    return tmp_path
+
+
+@pytest.mark.parametrize("bullet", [
+    "Model inference: 18 Hz on an embedded board; testing range estimates up to 10 m away.",
+    "Achieved [X m] mean depth error on obstacles at 18 Hz.",
+    "Reached TBD success across trials.",
+    "Built a grasp benchmark; evaluation is ongoing.",
+    "Depth accuracy is currently being evaluated on hardware.",
+    "Range accuracy to be measured in flight.",
+])
+def test_pending_results_flags_unfinished_claims(tmp_path, bullet):
+    problems = pending_results.check(resume_with(tmp_path, bullet))
+    assert len(problems) == 1
+
+
+@pytest.mark.parametrize("bullet", [
+    "Built a Qt testing dashboard for a warehouse sorter; added a CAN interface.",
+    "Tested the planner on three warehouse layouts.",
+    "Ran unit testing and integration testing in CI with GoogleTest.",
+    "Reached 52% mIoU versus 47% for a copy-last baseline on 800 validation scenes.",
+])
+def test_pending_results_allows_completed_work(tmp_path, bullet):
+    assert pending_results.check(resume_with(tmp_path, bullet)) == []
+
+
+def test_pending_results_reads_tagged_batch_resumes(tmp_path):
+    (tmp_path / "resume.tagged.md").write_text(
+        "## Experience\n### Researcher, Lab, Jan 2026 – Present [X001]\n"
+        "- Deployed at 18 Hz; testing range estimates up to 10 m. [F001]\n"
+        "- Built a sensor rig [F002]\n")
+    problems = pending_results.check(tmp_path)
+    assert len(problems) == 1 and "Researcher, Lab" in problems[0]
+
+
+def test_pending_results_runs_with_every_packet():
+    assert run_all.PACKET["pending_results"] is pending_results.check
