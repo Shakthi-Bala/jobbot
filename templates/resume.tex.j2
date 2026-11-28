@@ -70,18 +70,18 @@
 
 ((* if presentation == 'research' *))
 \titleformat{\section}{\needspace{4\baselineskip}\bfseries\fontsize{12}{14}\selectfont}{}{0pt}{}[\vspace{2pt}\titlerule]
-\titlespacing{\section}{0pt}{7pt}{3pt}
+\titlespacing{\section}{0pt}{((* if compact_spacing *))5pt((* else *))7pt((* endif *))}{((* if compact_spacing *))2pt((* else *))3pt((* endif *))}
 ((* else *))
 \titleformat{\section}{\needspace{4\baselineskip}\bfseries\large}{}{0pt}{}[\vspace{1pt}\titlerule]
-\titlespacing{\section}{0pt}{0.25 cm}{0.14 cm}
+\titlespacing{\section}{0pt}{((* if compact_spacing *))5pt((* else *))0.25 cm((* endif *))}{((* if compact_spacing *))2pt((* else *))0.14 cm((* endif *))}
 ((* endif *))
 
 \renewcommand\labelitemi{$\vcenter{\hbox{\small$\bullet$}}$}
 \newenvironment{highlights}{
 ((* if presentation == 'research' *))
-    \begin{itemize}[topsep=2pt, parsep=0pt, partopsep=0pt, itemsep=1.2pt, leftmargin=13pt]
+    \begin{itemize}[topsep=((* if compact_spacing *))1pt((* else *))2pt((* endif *)), parsep=0pt, partopsep=0pt, itemsep=((* if compact_spacing *))0.5pt((* else *))1.2pt((* endif *)), leftmargin=13pt]
 ((* else *))
-    \begin{itemize}[topsep=2pt, parsep=0pt, partopsep=0pt, itemsep=1.2pt, leftmargin=12pt]
+    \begin{itemize}[topsep=((* if compact_spacing *))1pt((* else *))2pt((* endif *)), parsep=0pt, partopsep=0pt, itemsep=((* if compact_spacing *))0.5pt((* else *))1.2pt((* endif *)), leftmargin=12pt]
 ((* endif *))
 }{
     \end{itemize}
@@ -110,6 +110,7 @@
 \newcommand{\place}[1]{\begin{onecolentry}#1\end{onecolentry}}
 
 \begin{document}
+    \fontsize{((( body_font_size )))}{((( body_leading )))}\selectfont
     \newcommand{\AND}{\unskip\cleaders\copy\ANDbox\hskip\wd\ANDbox\ignorespaces}
     \newsavebox\ANDbox
     \sbox\ANDbox{$|$}
@@ -138,8 +139,8 @@
 ((* for e in education *))
 ((* if compact_education *))
     \begin{onecolentry}
-        \textbf{((( e.school )))}, ((( e.degree )))((* if e.gpa *)); GPA: ((( e.gpa )))((* endif *))\hfill ((( e.dates )))\par
-((* if e.honors *))
+        \textbf{((( e.school )))}, ((( e.degree )))((* if e.gpa *)); GPA: ((( e.gpa )))((* endif *))((* if honors_inline and e.honors *)); ((( e.honors | join(', ') )))((* endif *))\hfill ((( e.dates )))\par
+((* if e.honors and not honors_inline *))
         ((( e.honors | join(', ') )))\par
 ((* endif *))
     \end{onecolentry}

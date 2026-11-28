@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support explicit compact LaTeX layout preferences: body size, margins, tighter spacing, inline education honors and natural skills wrapping. Preserve existing defaults.
+
 - Print research advisors in experience headings ("Title, advised by …") from a new public `advisor` profile field, in both Typst and LaTeX; `verifier` stays private, and advisor names join the privacy scan.
 - Add standing result-framing rules to tailored and master drafting and editor review: no pending results or placeholders, metrics defined with their comparator, outcomes for task-only bullets (or a recorded evidence request), idea-first research projects that claim the idea only with supporting facts, and finding-first framing.
 - Print education `honors` (scholarships, awards) under the degree in Typst and LaTeX.

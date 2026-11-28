@@ -123,3 +123,21 @@ Include the actual application-question wording in the posting source when impor
 
 
 A version label must be present with its tool in a cited fact or profile skill, such as `Python 3.10` or `CUDA 12`. A tool name alone does not authorize any number following it. Percentages and deployment/count phrases remain subject to evidence checks. Explicit CAD/AUD/EUR amounts and foreign-currency ATS ranges are left unlisted in the USD pay fields rather than converted or relabelled. Bonus, equity/RSU, OTE, and stipend ranges are excluded from base-pay aggregation.
+
+### Candidate-requested compact LaTeX layout
+
+Defaults remain 11 pt and 1.8 cm margins. Explicit candidate requests may override
+these without changing the default for other profiles:
+
+```yaml
+preferences:
+  resume_body_font_size: 10.5      # 10–12 pt; never shrink automatically to fit
+  resume_margin_in: 0.55           # 0.5–1 inch
+  resume_compact_spacing: true     # shorter section/list/entry gaps
+  resume_compact_education: true
+  resume_honors_inline: true       # honors after GPA in compact education
+  resume_skills_natural_wrap: true # ordinary spaces rather than unbreakable names
+```
+
+These controls apply to the LaTeX resume, not the cover letter or Typst fallback.
+Always inspect the actual PDF for wraps and page count after changing them.
