@@ -106,6 +106,7 @@ experience:
 #     venue: "Example Conference 2027"
 #     status: in_preparation          # in_preparation | submitted | under_review | accepted | published
 #     kind: extended abstract         # optional
+#     note: "*Equal contribution."     # optional, printed after the status
 #     planned_submission: 2026-12-01  # checks fail once this passes until status is updated
 
 projects:

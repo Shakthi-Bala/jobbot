@@ -192,7 +192,7 @@
 ((* if publications *))
     \section{((( publications_title )))}
 ((* for p in publications *))
-    \begin{onecolentry}((* if p.byline *))((( p.byline ))) ((* endif *))\textit{((( p.title )))}. ((( p.status ))).\end{onecolentry}
+    \begin{onecolentry}((* if p.byline *))((( p.byline ))) ((* endif *))\textit{((( p.title )))}. ((( p.status ))).((* if p.note *)) ((( p.note )))((* endif *))\end{onecolentry}
 ((* endfor *))
     \vspace{((( entry_gap_pt )))pt}
 ((* endif *))

@@ -106,13 +106,15 @@ def publications(profile: dict) -> list[dict]:
             text += f" ({p['kind']})"
         authors = " ".join(str(p.get("authors") or "").split())
         byline = authors if not authors or authors.endswith(".") else authors + "."
+        note = " ".join(str(p.get("note") or "").split())
         out.append({"ref_id": p.get("id", ""), "title": p["title"],
-                    "authors": authors, "byline": byline, "status": text})
+                    "authors": authors, "byline": byline, "status": text, "note": note})
     return out
 
 
 def publication_line(pub: dict) -> str:
-    return (f"{pub['byline']} " if pub["byline"] else "") + f"{pub['title']}. {pub['status']}."
+    line = (f"{pub['byline']} " if pub["byline"] else "") + f"{pub['title']}. {pub['status']}."
+    return line + (f" {pub['note']}" if pub.get("note") else "")
 
 
 def excluded(entry: dict) -> bool:
