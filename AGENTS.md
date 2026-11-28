@@ -71,3 +71,6 @@ Validate the answers and rerun the paused command. Report any evidence gaps.”
   contents; public binary examples need a reviewed hash in the asset manifest.
 - Separate actual model reviews from deterministic demonstration fixtures.
   Documentation screenshots and recordings must identify their data source.
+
+Explicit candidate typography requests override the default 11-point layout rule.
+Use the documented compact LaTeX preferences; never shrink type automatically.

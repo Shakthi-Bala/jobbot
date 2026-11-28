@@ -100,6 +100,11 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
     font_family = layout.get("font_family", "charter")
     if font_family not in ("charter", "sans"):
         raise core.JobbotError("resume_font must be 'charter' or 'sans'")
+    body_pt = float(layout.get("body_font_size", 11))
+    margin_in = float(layout.get("margin_in", 1.8 / 2.54))
+    if not 10 <= body_pt <= 12 or not 0.5 <= margin_in <= 1:
+        raise core.JobbotError("resume body size must be 10–12 pt and margins 0.5–1 inch")
+    compact = bool(layout.get("compact_spacing", False))
     contact = [x for x in (person.get("location"), person.get("email"), person.get("phone")) if x]
     for key, url in (person.get("links") or {}).items():
         if isinstance(url, str) and url.startswith("http"):
@@ -128,8 +133,12 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "presentation": presentation,
         "compact_education": bool(layout.get("compact_education", False)),
         "courses_in_education": bool(layout.get("coursework_in_education", False)),
-        "entry_gap_pt": 2 if presentation == 'research' else 4,
-        "margin_cm": 1.8,
+        "entry_gap_pt": 1 if compact else (2 if presentation == 'research' else 4),
+        "margin_cm": margin_in * 2.54,
+        "body_font_size": body_pt,
+        "body_leading": body_pt * 1.2 if body_pt != 11 else 13.6,
+        "compact_spacing": compact,
+        "honors_inline": bool(layout.get("honors_inline", False)),
         "font_family": font_family,
         "skills_last": bool(layout.get("skills_last", False)),
         "summary": resume.get("summary") if show_summary else "",
@@ -138,7 +147,7 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
                       for e in resume.get("education", [])],
         # A skill name never breaks across lines ("Grounding / DINO").
         "skills": [{"category": CATEGORY_LABELS.get(g["category"], g["category"]), "names": g["items"],
-                    "names_tex": Raw(", ".join(escape(n).replace(" ", "~") for n in g["items"]))}
+                    "names_tex": Raw(", ".join((escape(n).replace("~", " ") if layout.get("skills_natural_wrap") else escape(n).replace(" ", "~")) for n in g["items"]))}
                    for g in resume.get("skills", [])],
         "courses": resume.get("courses", []),
         "experience_title": (("Research Experience" if research else "Experience")

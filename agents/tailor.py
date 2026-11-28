@@ -588,7 +588,10 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
                    "presentation": profile.get("preferences", {}).get("resume_presentation", "classic"),
                    "compact_education": bool(profile.get("preferences", {}).get("resume_compact_education", False)),
                    "coursework_in_education": bool(profile.get("preferences", {}).get("resume_coursework_in_education", False)),
-                   "skills_last": bool(profile.get("preferences", {}).get("resume_skills_last", False))},
+                   "skills_last": bool(profile.get("preferences", {}).get("resume_skills_last", False)),
+                   **{key: profile.get("preferences", {})["resume_" + key]
+                      for key in ("body_font_size", "margin_in", "compact_spacing", "honors_inline", "skills_natural_wrap")
+                      if "resume_" + key in profile.get("preferences", {})}},
         "person": {k: person.get(k, "") for k in ("name", "email", "phone", "location")}
         | {"links": person.get("links", {}) or {}},
         "summary": summary["text"] if summary else "",

@@ -356,3 +356,31 @@ def test_education_honors_reach_tagged_json_latex_and_typst(job, tmp_path):
         data = dict(resume, layout=layout)
         tex = latex.render_tex(data, tmp_path / "r.tex").read_text()
         assert "Example Merit Scholarship" in tex
+
+
+def test_requested_compact_layout_reaches_latex(job, tmp_path):
+    def change(profile):
+        profile['preferences'].update(resume_body_font_size=10.5, resume_margin_in=0.55,
+            resume_compact_spacing=True, resume_compact_education=True,
+            resume_honors_inline=True, resume_skills_natural_wrap=True)
+        profile['education'][0]['honors'] = ['Example Scholarship']
+    profile = edit_profile(change)
+    content = tailor.enforce(good_packet(), profile, job['id'], ['ROS 2'])
+    d = tailor.write_packet(job, content, profile, version=1)
+    resume = json.loads((d / 'resume.json').read_text())
+    ctx = latex.context(resume)
+    assert ctx['body_font_size'] == 10.5
+    assert ctx['margin_cm'] == pytest.approx(1.397)
+    assert ctx['entry_gap_pt'] == 1
+    assert '~' not in str(ctx['skills'][0]['names_tex'])
+    tex = latex.render_tex(resume, tmp_path / 'compact.tex').read_text()
+    assert r'\fontsize{10.5}{12.6}\selectfont' in tex
+    assert r'\titlespacing{\section}{0pt}{5pt}{2pt}' in tex
+    assert 'itemsep=0.5pt' in tex
+    assert 'Example Scholarship' in tex.split(r'\hfill')[0]
+
+
+@pytest.mark.parametrize('layout', [{'body_font_size': 9}, {'margin_in': 0.3}])
+def test_unsafe_layout_sizes_are_rejected(layout):
+    with pytest.raises(core.JobbotError):
+        latex.context({'person': {}, 'layout': layout})
