@@ -31,6 +31,10 @@ TOOLS = ('Python', 'OpenCV', 'CUDA', 'ROS', 'PyTorch', 'TensorFlow', 'TensorRT',
 def version_metric_suffix(after: str) -> bool:
     if UNIT_RE.match(after):
         return True
+    # "Ceres" is a solver name, not the plural noun "cere". In this
+    # singular backend phrase, the preceding C++17 is a language standard.
+    if re.match(r'\s+Ceres\s+sliding[- ]window\s+backend\b', after):
+        return False
     # In "ROS 2 camera processing", camera modifies an uncountable technical
     # activity. In "ROS 2 cameras" or "ROS 2 robot deployments", it is a count.
     if re.match(r'\s+(?:camera|robot|frame|image|sensor)\s+(?:processing|calibration|perception|mapping|localization|software|firmware|tooling)\b', after, re.I):

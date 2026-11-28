@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Avoid treating the language standard in "C++17 Ceres sliding-window backend" as an achievement count; retain checks for measured units and plural counts.
+
 - Support explicit compact LaTeX layout preferences: body size, margins, tighter spacing, inline education honors and natural skills wrapping. Preserve existing defaults.
 
 - Print research advisors in experience headings ("Title, advised by …") from a new public `advisor` profile field, in both Typst and LaTeX; `verifier` stays private, and advisor names join the privacy scan.
