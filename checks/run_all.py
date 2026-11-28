@@ -9,12 +9,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from checks import (ats_parse, banned_phrases, consistency, contact_sources,  # noqa: E402
                     fact_ids, injection_scan, length_limits, numbers_match, page_layout,
-                    req_match, restriction_quotes, required_content)
+                    pending_results, req_match, restriction_quotes, required_content)
 
 PACKET = {
     "required_content": required_content.check,
     "fact_ids": fact_ids.check,
     "numbers_match": numbers_match.check,
+    "pending_results": pending_results.check,
     "restriction_quotes": restriction_quotes.check,
     "req_match": req_match.check,
     "ats_parse": ats_parse.check,

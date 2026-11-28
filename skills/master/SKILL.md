@@ -20,6 +20,11 @@ an employer's screening rules or justify adding repetitive labels. Do not claim 
   method and retain the evidence gap. Never invent a metric, causal improvement or
   baseline, disclose confidential results, or strip scope/attribution to fit XYZ.
   Supporting bullets may explain implementation or evaluation without a new outcome.
+- Apply the tailor skill's result-framing rules: no pending results or placeholders,
+  metrics defined where they appear, outcomes for task bullets (or a recorded gap),
+  research projects led by the idea (claimed only when a fact says the candidate
+  originated it), and findings first when the finding is the result. Skip entries
+  marked `resume_exclude: true`.
 - Cover useful evidence under the entry whose `facts` list contains it. Related facts
   can support one coherent contribution; do not force each fact into a separate chore.
   `fact_ids` must come from that entry. Selection for a one-page resume happens later.

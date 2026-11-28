@@ -97,8 +97,10 @@ experience:
     end: "present"
     facts: [F003, F006]
     verifier: "Advisor name (for your reference only, never sent)"
+    # advisor: "Prof. Example Advisor"   # printed in the heading: "Title, advised by ..."
 
 projects:
+  # Add `resume_exclude: true` to any entry that should never appear on a resume.
   - id: P001
     name: "Synthetic warehouse point-cloud filtering"
     start: "2025-09"

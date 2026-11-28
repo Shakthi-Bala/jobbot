@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Print research advisors in experience headings ("Title, advised by …") from a new public `advisor` profile field, in both Typst and LaTeX; `verifier` stays private, and advisor names join the privacy scan.
+- Add standing result-framing rules to tailored and master drafting and editor review: no pending results or placeholders, metrics defined with their comparator, outcomes for task-only bullets (or a recorded evidence request), idea-first research projects that claim the idea only with supporting facts, and finding-first framing.
+- Add `resume_exclude: true` for profile entries that must never reach a resume; tailoring, master drafting and packet writing drop them in code.
+- Add the `pending_results` check, which fails packets (and tagged batch resumes) that print a placeholder or an in-progress evaluation as a result.
 - Add a persistent assistant preference and combined playbook for delivering verified contacts, sources and outreach drafts with future resume requests and batch ZIPs.
 - Apply evidence-bounded XYZ guidance to tailored and master-resume drafting and editor review; allow approved wording to be rephrased without losing facts, caveats or candidate review.
 - Use a dynamic release badge; permit only the configured public repository's badge URL in privacy scans.

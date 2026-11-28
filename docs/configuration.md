@@ -51,6 +51,10 @@ The LaTeX template uses an 11-point body and single line spacing. It supports co
 
 To group consecutive roles at one employer, set their shared `employer` and distinct `team` fields explicitly. Preserve original organizations, titles, and dates; the renderer does not infer shared employers from similar names.
 
+Set `advisor` on a research role to print it in the heading, for example `Vision Lab | Student Researcher, advised by Prof. A. Lee`. Hiring managers in research often recognize a PI before a lab acronym. `advisor` is public résumé text; `verifier` stays a private note and is never used as an advisor. Add `resume_exclude: true` to an experience or project entry to keep it off every résumé and master draft; code drops it even if a writer selects it.
+
+Every résumé follows the result-framing rules in `agents/tailor.py` (`RESULT_FRAMING_GUIDANCE`) and `skills/tailor/SKILL.md`: pending results and placeholders stay off the page, unfamiliar metrics carry their definition and comparator, task-only bullets need a supported outcome or a recorded evidence request, research projects lead with the idea, and the idea is claimed only when a fact establishes it. The `pending_results` check fails a packet that prints a placeholder or an in-progress evaluation as a result.
+
 Use `resume_disclosure_constraints` to record wording or disclosure boundaries. Source facts still need to be suitable for the model service you use. Review the final PDF and extracted text after a configuration change.
 
 ## Reusable wording and master résumés

@@ -57,6 +57,11 @@ def escape(value, emphasis: bool = True) -> str:
     return _UNIT_RE.sub(r"\1~\2", text)
 
 
+def _advisor(name: str) -> Raw:
+    """Advisor name with a tie after Prof./Dr.: no sentence space or line break there."""
+    return Raw(re.sub(r"\b(Prof|Dr)\. ", r"\1.~", escape(name or "", emphasis=False)))
+
+
 def _href(url: str, label: str) -> Raw:
     parsed = urlsplit(url)
     if parsed.scheme not in ("http", "https") or not parsed.hostname:
@@ -102,7 +107,8 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
     for x in resume.get("experience", []):
         employer = x.get("employer") or x["org"]
         experience.append({"title": x["title"], "org": x["org"], "employer": employer,
-                           "team": x.get("team", ""), "dates": x["dates"],
+                           "team": x.get("team", ""), "advisor": _advisor(x.get("advisor", "")),
+                           "dates": x["dates"],
                            "show_employer": employer != previous_employer,
                            "focus": x.get("focus"), "bullets": x["bullets"]})
         previous_employer = employer

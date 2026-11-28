@@ -95,7 +95,8 @@ def identifiers(profile: dict) -> dict[str, str]:
         add((entry.get("thesis") or {}).get("title"), "thesis title")
     for entry in profile.get("experience", []) or []:
         for key, label in (("org", "employer or lab"), ("employer", "employer"),
-                           ("team", "lab or team"), ("verifier", "referee")):
+                           ("team", "lab or team"), ("verifier", "referee"),
+                           ("advisor", "advisor")):
             add(entry.get(key), label)
     return found
 
