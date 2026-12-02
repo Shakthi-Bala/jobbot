@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `requirements.lock`: exact, hash-checked versions of every runtime and development dependency (resolved on Python 3.10, full test suite verified in a clean environment). CI installs it on 3.10 and the newest allowed versions on 3.12; `doctor` warns when the installed packages drift from it.
 - Add `python jobbot.py doctor`: one read-only report on installed packages, PDF renderers, private-folder permissions and location, profile fact references and publications, upcoming or passed `planned_submission` dates, privacy hooks (including a stale interpreter path), tracker integrity, pending tasks and the API key. Exits 1 on any failure.
 - Add a no-AI pre-screen (`python jobbot.py prescreen`) that ranks the unscored backlog by target titles, keywords, profile skills and required years; `fit --top N` and `run_daily.py --fit-top N` score only the best N, so model calls go to the strongest matches. It orders work and never skips a job.
 - Add an Obsidian connector (`python jobbot.py obsidian`, configured in the private `data/connectors.yaml`): one note per job plus a dashboard, user text and frontmatter preserved, notes found by `jobbot_id`. Strengths are opt-in; vaults inside a git repository are refused unless `allow_git: true`.

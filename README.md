@@ -38,6 +38,8 @@ python -m pip install -r requirements.txt
 python jobbot.py demo
 ```
 
+For exact, hash-checked versions (what CI tests on Python 3.10), install `requirements.lock` instead: `python -m pip install --require-hashes -r requirements.lock`.
+
 The offline demo runs the real import, packet, PDF-rendering, checks, and panel-report commands using the [example posting](data/evals/example-perception/posting.txt) and fictional profile. It supplies recorded JSON answers instead of calling a model. A fixture reviewer flags a vague contribution, the writer revises it using the same evidence, and the panel records both rounds. No API key, browser login, job-board request, or application submission is needed.
 
 Open the résumé, cover letter, `checks.json`, and `panel.md` in the packet directory printed at the end. Each run gets a fresh directory under `out/demo/`; `out/demo/latest.json` records the latest paths. Scores in this demo are fixtures, not assessments of an applicant. Your existing profile and tracker are untouched.
