@@ -154,6 +154,9 @@ def score_job(conn, job_id: str, profile: dict | None = None) -> dict:
             "pay": core.pay_band(job["comp_max"])}
 
 
+last_errors = 0     # failures in the latest run(); run_daily exits non-zero when nothing scored
+
+
 def run(job_ids: list[str] | None = None, top: int | None = None) -> list[dict]:
     """Score the given jobs, or every active job still at 'discovered', highest pay first.
     With `top`, only the N best pre-screened backlog jobs are scored (no AI in the ranking).
@@ -167,6 +170,8 @@ def run(job_ids: list[str] | None = None, top: int | None = None) -> list[dict]:
         job_ids = [r["id"] for r in conn.execute(
             "SELECT j.id FROM jobs j WHERE j.status='discovered' AND j.active=1 "
             f"ORDER BY {core.PAY_ORDER_SQL}").fetchall()]
+    global last_errors
+    last_errors = 0
     results = []
     for jid in job_ids:
         try:
@@ -174,9 +179,11 @@ def run(job_ids: list[str] | None = None, top: int | None = None) -> list[dict]:
         except core.ManualTaskPending:
             continue
         except core.JobbotError as e:
+            last_errors += 1
             core.warn(f"fit {jid}: {e}")
             core.log_decision("fit", jid, "error", str(e))
         except Exception as e:  # one malformed job must not stop the backlog
+            last_errors += 1
             core.warn(f"fit {jid}: unexpected {type(e).__name__}: {e}")
             core.log_decision("fit", jid, "crash", type(e).__name__)
     return results

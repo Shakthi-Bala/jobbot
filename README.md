@@ -203,7 +203,7 @@ python run_daily.py --top 3          # discovery, fit, and up to three packets
 python jobbot.py schedule --install  # run discovery + fit daily at 08:00 (systemd user timer)
 ```
 
-The scheduled run defaults to `--no-packets --fit-top 20`: it never builds packets on its own and spends model calls on the 20 best pre-screened jobs. Change it with `--args` and `--time`; preview the unit files with `python jobbot.py schedule`, and remove them with `--remove`.
+The scheduled run defaults to `--no-packets --fit-top 20`: it never builds packets on its own and spends model calls on the 20 best pre-screened jobs. Change it with `--args` and `--time`; preview the unit files with `python jobbot.py schedule`, and remove them with `--remove`. A timer does not see your shell's variables: in API mode put `ANTHROPIC_API_KEY=...` in the private `.env` (mode 600), which the unit loads; `--install` refuses otherwise. A run in which every fit call fails exits non-zero, so `systemctl --user status jobbot-daily` shows it.
 
 Manual-mode runs can pause for task answers. API-mode runs can incur model costs, particularly with the full review panel. Token usage is recorded in the decision log.
 
