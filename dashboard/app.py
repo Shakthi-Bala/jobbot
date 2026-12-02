@@ -40,12 +40,12 @@ with tabs[0]:
             "j.company, j.location, j.deadline, j.url FROM jobs j JOIN fit f ON f.job_id=j.id "
             f"WHERE j.active=1 AND j.status='shortlisted' ORDER BY {core.PAY_ORDER_SQL}, f.score DESC"),
             hide_index=True, width="stretch")
-        st.subheader("Packets ready for review")
-        st.dataframe(df("SELECT id, title, company FROM jobs WHERE status='ready_for_review'"),
-                     hide_index=True, width="stretch")
-        st.subheader("Need your input")
-        st.dataframe(df("SELECT id, title, company FROM jobs WHERE status='needs_input'"),
-                     hide_index=True, width="stretch")
+        ready, needs = tracker.packet_queues(conn)
+        st.subheader('Packets ready for review')
+        st.dataframe(pd.DataFrame(ready, columns=['id', 'title', 'company']), hide_index=True, width='stretch')
+        st.subheader('Need your input')
+        st.dataframe(pd.DataFrame(needs, columns=['id', 'title', 'company', 'unanswered']),
+                     hide_index=True, width='stretch')
     with c2:
         st.subheader("Follow-ups due")
         due = tracker.due_followups(conn)
@@ -61,7 +61,7 @@ with tabs[0]:
         st.subheader("Deadlines this week")
         st.dataframe(df(
             "SELECT deadline, title, company, status FROM jobs WHERE deadline BETWEEN date('now') "
-            "AND date('now','+7 days') AND status NOT IN ('applied','rejected','closed','skipped')"),
+            "AND date('now','+7 days') AND status NOT IN ('applied','rejected','closed','skipped','below_salary_floor')"),
             hide_index=True, width="stretch")
 
 # --------------------------------------------------------------- Pipeline
@@ -130,7 +130,9 @@ with tabs[2]:
             else:
                 st.write("No cover letter for this role.")
         with sub[3]:
-            st.text((d / "answers.md").read_text() if (d / "answers.md").exists() else "")
+            if unanswered := core.unanswered_questions(d):
+                st.warning(f'{unanswered} unanswered application question(s)')
+            st.text((d / 'answers.md').read_text() if (d / 'answers.md').exists() else '')
         with sub[4]:
             st.code((d / "changes.diff").read_text() if (d / "changes.diff").exists() else "",
                     language="diff")
@@ -140,19 +142,29 @@ with tabs[2]:
 
         st.divider()
         b1, b2, b3 = st.columns(3)
+        jid = choice['id']
         recorded = choice['status'] in tracker.OUTCOMES
-        if b1.button("Mark applied", type="primary",
-                     disabled=recorded,
-                     help="Click after YOU submitted it. Records the resume hash."):
-            tracker.mark_applied(choice["id"])
-            st.success("Recorded. Follow-up scheduled in 10 days.")
+        skipped = core.manually_skipped(conn, jid)
+        with b1:
+            docs = {doc['version']: doc['sha256'] for doc in tracker.resume_versions(conn, jid)}
+            version = st.selectbox('Résumé actually submitted', [*docs, 0], index=None,
+                                   format_func=lambda v: f'v{v} · sha256={docs[v][:16]}' if v else 'No résumé to link',
+                                   disabled=recorded, key=f'submitted-{jid}')
+            st.caption(f'For another PDF: `python jobbot.py mark-applied {jid} --resume-file PDF`.')
+            if st.button('Mark applied', type='primary', disabled=recorded or version is None):
+                try:
+                    tracker.mark_applied(jid, resume_version=version or None, no_resume=version == 0)
+                except core.JobbotError as exc:
+                    st.error(str(exc))
+                else:
+                    st.rerun()
         with b2:
-            note = st.text_area("Requested changes", key="changes")
-            if st.button("Request changes", disabled=recorded) and note.strip():
-                tracker.edit_draft(choice['id'], changes=note)
-                st.info(f"Saved. Rebuild with: python jobbot.py packet {choice['id']}")
-        if b3.button("Skip", disabled=recorded):
-            tracker.edit_draft(choice['id'])
+            note = st.text_area('Requested changes', key=f'changes-{jid}')
+            if st.button('Request changes', disabled=recorded or skipped) and note.strip():
+                tracker.edit_draft(jid, changes=note)
+                st.info(f'Saved. Rebuild with: python jobbot.py packet {jid}')
+        if b3.button('Unskip' if skipped else 'Skip', disabled=recorded):
+            tracker.unskip(jid) if skipped else tracker.edit_draft(jid)
             st.rerun()
 
 # ------------------------------------------------------------------- Gaps

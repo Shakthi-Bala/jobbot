@@ -52,10 +52,10 @@ COLUMNS = [
     ("Answers", 9, "answers"), ("Review", 9, "review"), ("Gap report", 9, "gaps"),
     ("Pipeline status", 14, "status"),
     ("Applied?", 9, "applied"), ("Date applied", 12, "date_applied"), ("Notes", 30, "notes"),
-    ("Job ID", 13, "job_id"),
+    ("Job ID", 13, "job_id"), ("Submitted résumé (version or none)", 18, "resume_version"),
 ]
 COL = {key or header: i + 1 for i, (header, _, key) in enumerate(COLUMNS)}
-USER_KEYS = ("applied", "date_applied", "notes")
+USER_KEYS = ("applied", "date_applied", "notes", "resume_version")
 FIRST_ROW = 6   # rows 1-4: title and legend, row 5: headers
 SAVED_EDITS_SHEET = "Saved edits"
 SAVED_EDIT_LIMIT = 1000
@@ -79,7 +79,7 @@ def _rel(target: Path, workbook: Path) -> str:
 # ------------------------------------------------------------------ read back
 
 def read_user_edits(path: Path = PATH) -> dict[str, dict]:
-    """Applied?/Date applied/Notes per Job ID from the existing sheet."""
+    """Read candidate-edited fields keyed by job ID."""
     if not path.exists():
         return {}
     wb = load_workbook(path)
@@ -87,10 +87,10 @@ def read_user_edits(path: Path = PATH) -> dict[str, dict]:
     edits = json.loads(archive.read_text()) if archive.exists() else {}
     # Filtered rows retain their inputs in the workbook. Visible edits take precedence.
     if SAVED_EDITS_SHEET in wb.sheetnames:
-        for job_id, applied, date_applied, notes in wb[SAVED_EDITS_SHEET].iter_rows(
-                min_row=2, max_col=4, values_only=True):
+        for job_id, *fields in wb[SAVED_EDITS_SHEET].iter_rows(
+                min_row=2, max_col=1 + len(USER_KEYS), values_only=True):
             if job_id:
-                edits[str(job_id)] = dict(zip(USER_KEYS, (applied, date_applied, notes)))
+                edits[str(job_id)] = dict(zip(USER_KEYS, fields))
     ws = wb["Applications"]
     for row in range(FIRST_ROW, ws.max_row + 1):
         job_id = ws.cell(row, COL["job_id"]).value
@@ -119,9 +119,19 @@ def apply_edits(conn, edits: dict[str, dict], errors: dict[str, str] | None = No
                         applied_on = date.fromisoformat(str(applied_on).strip()).isoformat()
                     except ValueError as invalid_date:
                         raise core.JobbotError('Date applied must be an ISO date (YYYY-MM-DD)') from invalid_date
-                    tracker.mark_applied(job_id, applied_on=applied_on)
+                selection = str(e.get('resume_version') or '').strip().lower()
+                date_arg = str(applied_on) if applied_on else None
+                if selection == 'none':
+                    tracker.mark_applied(job_id, applied_on=date_arg, no_resume=True)
+                elif selection.removeprefix('v').isascii() and selection.removeprefix('v').isdigit():
+                    tracker.mark_applied(job_id, applied_on=date_arg, resume_version=int(selection.removeprefix('v')))
+                elif selection:
+                    raise core.JobbotError('Enter a résumé version such as v1, or none')
                 else:
-                    tracker.mark_applied(job_id)
+                    if date_arg:
+                        tracker.mark_applied(job_id, applied_on=date_arg)
+                    else:
+                        tracker.mark_applied(job_id)
             except core.JobbotError as e:
                 if errors is not None:
                     errors[job_id] = str(e)
@@ -150,12 +160,12 @@ def collect(conn, include_ids=()) -> list[dict]:
         f"ORDER BY {core.PAY_ORDER_SQL}, f.score DESC").fetchall()
     for j in jobs:
         d = core.job_dir(j["id"], conn, create=False)
-        if not (d / "meta.json").exists() or (
-                j["status"] in ("skipped", "blocked", "closed") and j['id'] not in include_ids):
+        if j['id'] not in include_ids and (not (d / 'meta.json').exists() or
+                j['status'] in ('skipped', 'blocked', 'closed', 'below_salary_floor')):
             continue  # only jobs you're still considering
         gaps = json.loads((d / "gaps.json").read_text()) if (d / "gaps.json").exists() else {}
         fixes = [i["change"] for i in gaps.get("resume_improvements", [])][:3]
-        need = (d / "answers.md").read_text().count("[NEED INPUT") if (d / "answers.md").exists() else 0
+        need = core.unanswered_questions(d)
         if need:
             fixes.append(f"Fill {need} [NEED INPUT] answer(s) in answers.md")
         projects = gaps.get("projects", [])
@@ -203,7 +213,7 @@ def _applications(ws, rows: list[dict], edits: dict[str, dict], path: Path) -> N
     ws["A1"] = "Job applications"
     ws["A1"].font = Font(name=FONT, bold=True, size=14)
     ws["A2"] = ("Highest pay first. Yellow columns are yours: type Yes in Applied? after you submit, "
-                "the date in Date applied (e.g. 2026-10-16), and anything in Notes. "
+                "the date, the submitted résumé version (or none), and any notes. "
                 "Run `python jobbot.py sheet` to refresh; your entries are kept.")
     ws["A3"] = ("Days since posted = today minus Posted on (live formula). Pay is the posted base-pay "
                 "range; total compensation with equity is usually higher.")
@@ -374,7 +384,7 @@ def build(path: Path = PATH) -> dict:
     visible = {r["job_id"] for r in rows}
     meaningful = {jid: e for jid, e in edits.items() if (
         str(e.get('applied') or '').strip().lower() == 'yes'
-        or e.get('date_applied') or str(e.get('notes') or '').strip())}
+        or e.get('date_applied') or e.get('resume_version') or str(e.get('notes') or '').strip())}
     filtered_edits = {jid: e for jid, e in meaningful.items() if jid not in visible}
     archive = path.with_suffix('.edits.json')
     path.parent.mkdir(parents=True, exist_ok=True)

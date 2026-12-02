@@ -75,8 +75,12 @@ def build(job_id: str, skip_review: bool = False, offline: bool = False,
 def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool,
            force: bool = False) -> dict:
     job = core.get_job(conn, job_id)
-    automatic_closure = job['status'] == 'closed' and discover.may_reopen(conn, job_id)
-    if job["status"] in RECORDED_STATUSES and not automatic_closure:
+    if core.manually_skipped(conn, job_id):
+        return {'job_id': job_id, 'status': 'skipped', 'reason': 'manually skipped; unskip before drafting'}
+    floor = core.min_salary(core.load_profile())
+    recorded = not discover.may_reopen(conn, job_id)
+    automatic_closure = job['status'] == 'closed' and not recorded
+    if recorded or (job['status'] in RECORDED_STATUSES and not automatic_closure):
         raise core.JobbotError(f"Job {job_id} is already {job['status']}; its application history is retained")
     if not offline and job["url"] and discover.parse_ats_url(job["url"]):
         try:
@@ -89,21 +93,16 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
         if job["req_id"] and live["req_id"] != job["req_id"]:
             # A mismatch needs corrected metadata, not a permanent closure.
             return _stop(conn, job_id, "needs_input", "live posting ID differs; re-import the correct posting")
-        if automatic_closure or not job['active']:
-            live['company'] = job['company']
-            discover.upsert_jobs(conn, [live], {}, parse=False)
-            job = core.get_job(conn, job_id)
-        if live["raw_text"] != job["raw_text"] or live.get("raw_html", "") != (job["raw_html"] or ""):
-            live['company'] = job['company']
-            discover.upsert_jobs(conn, [live], {}, parse=False)
-        conn.execute("UPDATE jobs SET last_verified=? WHERE id=?", (core.now(), job_id))
-        conn.commit()
+        discover.refresh_posting(conn, job, live, min_pay=floor)
         job = core.get_job(conn, job_id)
     else:
         if not job['active'] or automatic_closure:
             return _stop(conn, job_id, 'closed', 'posting is inactive; rediscover it or recheck its live URL')
         core.log_decision("packet", job_id, "unverified_source",
                           "offline mode or no supported ATS URL; live verification skipped")
+
+    if exclusion := core.salary_exclusion(job['comp_max'], floor):
+        return _stop(conn, job_id, 'below_salary_floor', exclusion)
 
     fit = conn.execute("SELECT decision FROM fit WHERE job_id=?", (job_id,)).fetchone()
     if fit is None:
@@ -192,22 +191,25 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
             state.update(feedback=[{"source": "panel", "text": r} for r in verdict['revisions']], phase="draft")
             _save(state_path, state)
 
-    blocking = state["blocking"]
-    _record_documents(conn, job_id, d, "changes_requested" if blocking else "passed")
-    need_input = "[NEED INPUT" in (d / "answers.md").read_text()
+    blocking = state['blocking']
+    unanswered = core.unanswered_questions(d)
+    _record_documents(conn, job_id, d, 'changes_requested' if blocking else 'needs_input' if unanswered else 'passed')
     if blocking:
-        (d / "open_issues.md").write_text(
-            "# Unresolved packet issues\n\n" + "\n".join(f"- {f}" for f in blocking) + "\n")
-        result = _stop(conn, job_id, "needs_input", "Unresolved review issues; see open_issues.md", d)
+        (d / 'open_issues.md').write_text(
+            '# Unresolved packet issues\n\n' + '\n'.join(f'- {f}' for f in blocking) + '\n')
+        result = _stop(conn, job_id, 'needs_input', 'Unresolved review issues; see open_issues.md', d)
     else:
-        (d / "open_issues.md").unlink(missing_ok=True)
+        (d / 'open_issues.md').unlink(missing_ok=True)
         requested.unlink(missing_ok=True)
-        core.set_draft_status(conn, job_id, "ready_for_review")
-        core.log_decision("packet", job_id, "ready_for_review", "checks passed; "
-                          f"review_mode: {review.mode(skip_review)}; panel skipped={skip_panel or skip_review}; "
-                          f"live verification skipped={offline}; unanswered questions={need_input}")
-        result = {"job_id": job_id, "status": "ready_for_review", "dir": str(d), "need_input": need_input,
-                  "review_mode": review.mode(skip_review)}
+        status = 'needs_input' if unanswered else 'ready_for_review'
+        core.set_draft_status(conn, job_id, status)
+        core.log_decision('packet', job_id, status, f'checks passed; review_mode: {review.mode(skip_review)}; '
+                          f'panel skipped={skip_panel or skip_review}; live verification skipped={offline}; '
+                          f'unanswered questions={unanswered}')
+        result = {'job_id': job_id, 'status': status, 'dir': str(d)}
+        if unanswered:
+            result['reason'] = 'Draft checks passed; candidate answers still needed'
+    result.update(need_input=bool(blocking or unanswered), unanswered=unanswered, review_mode=review.mode(skip_review))
     state.update(phase="complete", result=result, manifest=_manifest(d),
                  inputs=_inputs(job, requested, skip_review, offline, skip_panel, force))
     _save(state_path, state)
@@ -224,6 +226,8 @@ def _record_documents(conn, job_id: str, d: Path, review_status: str) -> None:
              "cover_letter.md": "cover_letter_source", "answers.md": "answers"}
     for name, kind in kinds.items():
         if (d / name).exists():
-            doc_id = core.record_document(conn, job_id, kind, d / name)
+            tagged = d / 'resume.tagged.md'
+            doc_id = core.record_document(conn, job_id, kind, d / name,
+                                          tagged=tagged if kind == 'resume' and tagged.is_file() else None)
             conn.execute("UPDATE documents SET review_status=? WHERE id=?", (review_status, doc_id))
     conn.commit()

@@ -5,89 +5,149 @@ Daily log, follow-ups, outcomes, and the weekly funnel report.
 from __future__ import annotations
 
 import json
+from contextlib import closing
 from datetime import date, timedelta
+from pathlib import Path
 
-from . import core
+from . import core, discover
 from .schemas import Rewrite
 
 OUTCOMES = ("applied", "responded", "interview", "rejected", "offer", "closed")
 
 
+def _editable_job(conn, job_id: str):
+    job = core.get_job(conn, job_id)
+    if job['status'] in OUTCOMES or not discover.may_reopen(conn, job_id):
+        raise core.JobbotError('Application history is recorded; draft actions are disabled')
+    return job
+
+
 def edit_draft(job_id: str, *, changes: str | None = None) -> None:
     """Dashboard draft actions cannot overwrite recorded application outcomes."""
-    conn = core.connect()
-    try:
-        job = core.get_job(conn, job_id)
-        recorded = conn.execute("SELECT 1 FROM actions WHERE job_id=? AND action IN "
-                                "('applied','responded','interview','rejected','offer','closed') LIMIT 1",
-                                (job_id,)).fetchone()
-        if job['status'] in OUTCOMES or recorded:
-            raise core.JobbotError('Application history is recorded; draft actions are disabled')
+    with closing(core.connect()) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE')
+        job = _editable_job(conn, job_id)
         if changes is not None:
+            if job['status'] == 'below_salary_floor':
+                raise core.JobbotError('Posting is below your salary floor; update your targets first')
+            if core.manually_skipped(conn, job_id):
+                raise core.JobbotError('This job was manually skipped; unskip it first')
             if not changes.strip():
                 raise core.JobbotError('Requested changes cannot be empty')
-            (core.job_dir(job_id, conn) / 'requested_changes.md').write_text(changes.strip() + '\n')
-        core.set_status(conn, job_id, 'shortlisted' if changes is not None else 'skipped')
-        if changes is None:
-            core.record_action(conn, job_id, 'me', 'skip', 'skipped from dashboard')
-        core.log_decision('me', job_id, 'request_changes' if changes is not None else 'skip',
-                          changes.strip() if changes is not None else 'skipped from dashboard')
-    finally:
-        conn.close()
+            core.write_private(core.job_dir(job_id, conn) / 'requested_changes.md', changes.strip() + '\n')
+        else:
+            conn.execute("INSERT INTO actions (job_id, actor, action, detail, at) "
+                         "VALUES (?, 'me', 'skip', 'skipped from dashboard', ?)", (job_id, core.now()))
+        conn.execute('UPDATE jobs SET status=? WHERE id=?',
+                     ('shortlisted' if changes is not None else 'skipped', job_id))
+    core.log_decision('me', job_id, 'request_changes' if changes is not None else 'skip',
+                      changes.strip() if changes is not None else 'skipped from dashboard')
 
 
-def mark_applied(job_id: str, applied_on: str | None = None) -> int | None:
-    """Record exactly which resume version you sent (by hash)."""
+def unskip(job_id: str) -> None:
+    with closing(core.connect()) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE')
+        _editable_job(conn, job_id)
+        if not core.manually_skipped(conn, job_id):
+            raise core.JobbotError('This job has no manual skip to undo')
+        conn.execute("INSERT INTO actions (job_id, actor, action, at) VALUES (?, 'me', 'unskip', ?)",
+                     (job_id, core.now()))
+        conn.execute('DELETE FROM fit WHERE job_id=?', (job_id,))
+        conn.execute("UPDATE jobs SET status='discovered' WHERE id=?", (job_id,))
+    core.log_decision('me', job_id, 'unskip', 'returned to the scoring backlog')
+
+
+def resume_versions(conn, job_id: str) -> list:
+    return conn.execute("SELECT * FROM documents WHERE job_id=? AND kind='resume' "
+                        "ORDER BY version DESC, id DESC", (job_id,)).fetchall()
+
+
+def mark_applied(job_id: str, applied_on: str | None = None, *, resume_version: int | None = None,
+                 resume_file: Path | None = None, no_resume: bool = False) -> int | None:
+    """Record an application once, against the selected immutable resume (if any)."""
+    if sum((resume_version is not None, resume_file is not None, no_resume)) > 1:
+        raise core.JobbotError('Select one of --resume-version, --resume-file or --no-resume')
     try:
         submitted = date.fromisoformat(applied_on or core.today())
     except ValueError as invalid_date:
         raise core.JobbotError('Date applied must be an ISO date (YYYY-MM-DD)') from invalid_date
     if submitted > date.fromisoformat(core.today()) + timedelta(days=1):
         raise core.JobbotError('Date applied cannot be in the future beyond the one-day timezone allowance')
-    conn = core.connect()
-    job = core.get_job(conn, job_id)
-    existing = conn.execute("SELECT doc_id FROM actions WHERE job_id=? AND action='applied' "
-                            "ORDER BY id LIMIT 1", (job_id,)).fetchone()
-    if existing:
-        return existing["doc_id"]
-    from . import discover
-    if job['status'] in ('responded', 'interview', 'rejected', 'offer') or (
-            job['status'] == 'closed' and not discover.may_reopen(conn, job_id)):
-        raise core.JobbotError(f"Job is already {job['status']}; marking applied cannot overwrite that outcome")
-    doc = conn.execute(
-        "SELECT * FROM documents WHERE job_id=? AND kind='resume' ORDER BY version DESC, id DESC LIMIT 1",
-        (job_id,)).fetchone()
-    if doc:
-        path = core.private_path(doc["path"])
-        if not path.exists() or core.sha256_file(path) != doc["sha256"]:
-            raise core.JobbotError("Recorded resume bytes are missing or changed; record the submitted file first")
-        draft = core.job_dir(job_id, conn) / "resume.pdf"
-        if draft.exists() and core.sha256_file(draft) != doc["sha256"]:
-            raise core.JobbotError("Current resume differs from the recorded version; finish the packet before marking applied")
-    detail = f"resume v{doc['version']} sha256={doc['sha256'][:16]}" if doc else "no resume on file"
-    due = (submitted + timedelta(days=10)).isoformat()
-    recorded_at = submitted.isoformat() if applied_on else core.now()
-    with conn:
+    with closing(core.connect()) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE')
+        job = core.get_job(conn, job_id)
+        existing = conn.execute("SELECT a.doc_id, d.version, d.sha256 FROM actions a "
+                                "LEFT JOIN documents d ON d.id=a.doc_id "
+                                "WHERE a.job_id=? AND a.action='applied' ORDER BY a.id LIMIT 1",
+                                (job_id,)).fetchone()
+        file_digest = _submitted_pdf_hash(resume_file) if resume_file is not None else None
+        if existing:
+            if ((resume_version is not None and resume_version != existing['version'])
+                    or (file_digest and file_digest != existing['sha256'])
+                    or (no_resume and existing['doc_id'] is not None)):
+                raise core.JobbotError('Application already recorded with a different résumé; history was not changed')
+            return existing['doc_id']
+        if job['status'] in ('responded', 'interview', 'rejected', 'offer') or not discover.may_reopen(conn, job_id):
+            raise core.JobbotError(f"Job is already {job['status']} or has recorded history; "
+                                   'marking applied cannot overwrite that outcome')
+        versions = resume_versions(conn, job_id)
+        if resume_version is not None:
+            doc = next((d for d in versions if d['version'] == resume_version), None)
+            if doc is None:
+                raise core.JobbotError(f'No archived resume v{resume_version} for {job_id}')
+        elif resume_file is not None:
+            doc = next((d for d in versions if d['sha256'] == file_digest), None)
+            if doc is None:
+                try:
+                    doc_id = core.record_document(conn, job_id, 'resume', resume_file, commit=False)
+                except OSError as exc:
+                    raise core.JobbotError('Could not archive submitted PDF') from exc
+                doc = conn.execute('SELECT * FROM documents WHERE id=?', (doc_id,)).fetchone()
+                if doc['sha256'] != file_digest:
+                    raise core.JobbotError('Submitted PDF changed while being archived; try again')
+        elif no_resume:
+            doc = None
+        else:
+            draft = core.job_dir(job_id, conn, create=False) / 'resume.pdf'
+            if versions or draft.exists():
+                raise core.JobbotError('Select the submitted --resume-version or --resume-file, or confirm --no-resume')
+            doc = None
+        if doc:
+            path = core.private_path(doc['path'])
+            if not path.is_file() or core.sha256_file(path) != doc['sha256']:
+                raise core.JobbotError('Recorded resume bytes are missing or changed; restore the archived PDF first')
+        detail = f"resume v{doc['version']} sha256={doc['sha256']}" if doc else 'no resume on file'
         conn.execute("INSERT INTO actions (job_id, actor, action, detail, doc_id, at) "
                      "VALUES (?, 'me', 'applied', ?, ?, ?)",
-                     (job_id, detail, doc["id"] if doc else None, recorded_at))
+                     (job_id, detail, doc['id'] if doc else None, submitted.isoformat() if applied_on else core.now()))
         conn.execute("UPDATE jobs SET status='applied' WHERE id=?", (job_id,))
         conn.execute("INSERT INTO followups (job_id, due, note) VALUES (?,?,?)",
-                     (job_id, due, "Check application status / nudge recruiter"))
-    return doc["id"] if doc else None
+                     (job_id, (submitted + timedelta(days=10)).isoformat(), 'Check application status / nudge recruiter'))
+        return doc['id'] if doc else None
+
+
+def _submitted_pdf_hash(path: Path) -> str:
+    try:
+        with path.open('rb') as source:
+            if path.suffix.lower() != '.pdf' or source.read(5) != b'%PDF-':
+                raise core.JobbotError('--resume-file must be the submitted PDF')
+        return core.sha256_file(path)
+    except OSError as exc:
+        raise core.JobbotError('Could not read submitted PDF') from exc
 
 
 def record_outcome(job_id: str, outcome: str, note: str = "") -> None:
-    if outcome not in OUTCOMES:
-        raise core.JobbotError(f"outcome must be one of {OUTCOMES}")
-    conn = core.connect()
-    core.get_job(conn, job_id)
-    core.record_action(conn, job_id, "me", outcome, note)
-    core.set_status(conn, job_id, outcome)
-    if outcome in ("rejected", "closed"):
-        conn.execute("UPDATE followups SET done=1 WHERE job_id=?", (job_id,))
-        conn.commit()
-    core.log_decision("me", job_id, outcome, note)
+    if outcome not in OUTCOMES[1:]:
+        raise core.JobbotError(f"outcome must be one of {OUTCOMES[1:]}")
+    with closing(core.connect()) as conn, conn:
+        conn.execute('BEGIN IMMEDIATE')
+        core.get_job(conn, job_id)
+        conn.execute("INSERT INTO actions (job_id, actor, action, detail, at) VALUES (?, 'me', ?, ?, ?)",
+                     (job_id, outcome, note, core.now()))
+        conn.execute('UPDATE jobs SET status=? WHERE id=?', (outcome, job_id))
+        if outcome in ('rejected', 'closed'):
+            conn.execute('UPDATE followups SET done=1 WHERE job_id=?', (job_id,))
+    core.log_decision('me', job_id, outcome, note)
 
 
 def due_followups(conn, on: str | None = None) -> list:
@@ -131,6 +191,19 @@ def draft_nudges() -> list[str]:
     return paths
 
 
+def packet_queues(conn) -> tuple[list[dict], list[dict]]:
+    """Read readiness consistently, including packets made before the status fix."""
+    ready: list[dict] = []
+    needs: list[dict] = []
+    for row in conn.execute("SELECT id, title, company, status FROM jobs WHERE active=1 "
+                            "AND status IN ('ready_for_review','needs_input')"):
+        folder = core.job_dir(row['id'], conn, create=False)
+        count = core.unanswered_questions(folder)
+        item = {**dict(row), 'folder': folder.name, 'unanswered': count}
+        (needs if count or row['status'] == 'needs_input' else ready).append(item)
+    return ready, needs
+
+
 def daily_log(new_ids: list[str], packets: list[dict]) -> str:
     conn = core.connect()
     soon = (date.fromisoformat(core.today()) + timedelta(days=7)).isoformat()
@@ -148,9 +221,14 @@ def daily_log(new_ids: list[str], packets: list[dict]) -> str:
               for r in rows] or ["- none"]
 
     lines += ["", "## Packets ready for your review", ""]
-    rows = conn.execute("SELECT id, company, title FROM jobs WHERE status='ready_for_review'").fetchall()
-    lines += [f"- {r['title']}, {r['company']}: out/{core.job_dir(r['id'], conn).name}/" for r in rows] or ["- none"]
-    stuck = [p for p in packets if p.get("status") not in ("ready_for_review",)]
+    ready, needs = packet_queues(conn)
+    lines += [f"- {r['title']}, {r['company']}: out/{r['folder']}/" for r in ready] or ['- none']
+    lines += ['', '## Packets that need your input', '']
+    lines += [f"- `{r['id']}`: {r['title']}, {r['company']} — " + (
+        f"{r['unanswered']} unanswered application question(s)" if r['unanswered'] else 'see packet findings')
+        for r in needs] or ['- none']
+    reported = {r['id'] for r in needs}
+    stuck = [p for p in packets if p.get('status') != 'ready_for_review' and p['job_id'] not in reported]
     if stuck:
         lines += ["", "## Packets that stopped", ""]
         lines += [f"- `{p['job_id']}`: {p['status']}: {p.get('reason', '')}" for p in stuck]
@@ -158,7 +236,7 @@ def daily_log(new_ids: list[str], packets: list[dict]) -> str:
     lines += ["", "## Deadlines in the next 7 days", ""]
     rows = conn.execute(
         "SELECT company, title, deadline FROM jobs WHERE deadline IS NOT NULL AND deadline <= ? "
-        "AND deadline >= ? AND status NOT IN ('applied','rejected','closed','skipped','blocked')",
+        "AND deadline >= ? AND status NOT IN ('applied','rejected','closed','skipped','blocked','below_salary_floor')",
         (soon, core.today())).fetchall()
     lines += [f"- {r['deadline']}: {r['title']}, {r['company']}" for r in rows] or ["- none"]
 

@@ -23,7 +23,7 @@ def test_ats_salary_endpoints_preserve_zero_and_missing_lower_bound(maximum):
                                'maxValue': maximum, 'currencyCode': 'USD', 'interval': 'YEAR'}]}})
     for job in (lever, ashby):
         assert job['comp_min'] is None
-        assert job['comp_max'] == (maximum or None)
+        assert job['comp_max'] == maximum
 
 
 @pytest.mark.parametrize('lo,hi', [(90000, 0), (150000, 90000), (-1, 100000), (None, float('nan'))])

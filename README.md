@@ -159,7 +159,9 @@ python jobbot.py checks JOB_ID
 
 Every scored job gets a résumé version from the posting's keywords (title weighted highest); `master --for JOB_ID` renders that one-pager, and your override survives re-scoring.
 
-The pipeline drafts documents, runs checks, requests reviews, and revises within fixed limits. Missing answers or unresolved findings stop the packet for attention. `--force` can override a fit-based skip; it cannot override a blocked posting.
+The pipeline drafts documents, runs checks, requests reviews, and revises within fixed limits. Missing answers or unresolved findings appear under `needs_input`, not `ready_for_review`. The dashboard and daily report show how many questions still need answers. Update your profile or answer bank, then rebuild the packet.
+
+`--force` can override a fit-based skip, but not a manual skip, a blocked posting, or disclosed pay below your salary floor. Use `python jobbot.py unskip JOB_ID` to undo a manual skip. Pay-only refreshes apply the floor; unlisted pay is not treated as below the floor.
 
 Each application has its own directory under `out/`. Depending on the posting and configuration, it contains:
 
@@ -182,13 +184,18 @@ Open the PDFs and read the reports before submitting. Fact and number checks cat
 
 ```bash
 python jobbot.py approve JOB_ID       # retain approved bullet wording
-python jobbot.py mark-applied JOB_ID  # run after submitting the application
+python jobbot.py mark-applied JOB_ID --list-resumes  # preview archived versions and hashes
+python jobbot.py mark-applied JOB_ID --resume-version 1  # after submitting, choose the actual version
 python jobbot.py followups --draft
 python jobbot.py outcome JOB_ID interview --note "Recruiter screen scheduled"
 python jobbot.py prep JOB_ID          # interview prep from the posting and the résumé you sent
 ```
 
-`mark-applied` records the submitted résumé hash and also promotes its wording. `prep` writes `interview_prep.md` in the job folder: likely questions tied to posting lines, STAR stories built only from cited facts, honest answers for gaps, topics to refresh and questions to ask. Outreach and follow-up commands prepare drafts; you send the messages yourself.
+Use `--resume-file /path/to/submitted.pdf` for an exact PDF from outside the archive, or `--no-resume` to record an application without linking a PDF. Use `--date YYYY-MM-DD` to backdate it. `mark-applied` records one application and follow-up per job. The CLI promotes wording only when the chosen version has an archived tagged source. Earlier archives without tagged sources can still be linked.
+
+The dashboard asks which archive version you sent. In the spreadsheet, a row with a résumé needs `Yes` in **Applied?** and a version (e.g. `v1`) or `none` in **Submitted résumé**. To archive a different PDF, use the CLI.
+
+`prep` writes `interview_prep.md` in the job folder: likely questions tied to posting lines, STAR stories built only from cited facts, honest answers for gaps, topics to refresh and questions to ask. Outreach and follow-up commands prepare drafts; you send the messages yourself.
 
 ## Review panel
 
@@ -210,7 +217,7 @@ python run_daily.py --top 3          # discovery, fit, and up to three packets
 python jobbot.py schedule --install  # run discovery + fit daily at 08:00 (systemd user timer)
 ```
 
-The scheduled run defaults to `--no-packets --fit-top 20`: it never builds packets on its own and spends model calls on the 20 best pre-screened jobs. Change it with `--args` and `--time`; preview the unit files with `python jobbot.py schedule`, and remove them with `--remove`. A timer does not see your shell's variables: in API mode put `ANTHROPIC_API_KEY=...` in the private `.env` (mode 600), which the unit loads; `--install` refuses otherwise. A run in which every fit call fails exits non-zero, so `systemctl --user status jobbot-daily` shows it.
+The scheduled run defaults to `--no-packets --fit-top 20`: it never builds packets on its own and spends model calls on the 20 best pre-screened jobs. Change it with `--args` and `--time`; preview the unit files with `python jobbot.py schedule`, and remove them with `--remove`. A timer does not see your shell's variables: in API mode put `ANTHROPIC_API_KEY=...` in the private `.env` (mode 600), which the unit loads; `--install` refuses otherwise. Both `fit` and the daily runner report scored, pending, stale, failed, and skipped counts. Failed or stale fit work returns exit 1; a manual-task pause without errors returns 3. Updated systemd units treat exit 3 as an expected pause; rerun `schedule --install` with your preferred options to refresh an existing unit.
 
 Obsidian notes keep your own text and tags. Ticking a note's `i_applied` box only reminds you to run `mark-applied`, which records the exact résumé you sent.
 

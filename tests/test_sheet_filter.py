@@ -28,13 +28,14 @@ def test_failed_applied_edit_remains_visible_for_correction(packet, job, tmp_pat
     sheet.build(path)
     wb = load_workbook(path)
     wb['Applications'].cell(sheet.FIRST_ROW, sheet.COL['applied']).value = 'Yes'
+    wb['Applications'].cell(sheet.FIRST_ROW, sheet.COL['resume_version']).value = 'v1'
     wb.save(path)
     core.set_status(core.connect(), job['id'], 'closed')
-    def fail(job_id):
+    def fail(job_id, **kwargs):
         raise core.JobbotError('Cannot verify saved document')
     monkeypatch.setattr(tracker, 'mark_applied', fail)
     result = sheet.build(path)
-    assert result['rows'] == 1 and job['id'] in result['errors']
+    assert result['rows'] == 1 and 'Cannot verify' in result['errors'][job['id']]
     assert sheet.read_user_edits(path)[job['id']]['applied'] == 'Yes'
 
 

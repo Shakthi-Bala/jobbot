@@ -160,7 +160,7 @@ def test_recording_an_application_twice_preserves_history(packet):
     jid = json.loads((packet / 'meta.json').read_text())['job_id']
     conn = core.connect()
     core.record_document(conn, jid, 'resume', packet / 'resume.pdf')
-    first = tracker.mark_applied(jid)
+    first = tracker.mark_applied(jid, resume_version=1)
     tracker.record_outcome(jid, 'interview')
     assert tracker.mark_applied(jid) == first
     assert core.get_job(conn, jid)['status'] == 'interview'
@@ -177,7 +177,7 @@ def test_tampered_document_cannot_be_recorded_as_submitted(packet):
     row = conn.execute('SELECT path FROM documents WHERE id=?', (doc_id,)).fetchone()
     core.private_path(row['path']).write_bytes(b'changed bytes')
     with pytest.raises(core.JobbotError, match='missing or changed'):
-        tracker.mark_applied(jid)
+        tracker.mark_applied(jid, resume_version=1)
     assert conn.execute('SELECT COUNT(*) FROM actions').fetchone()[0] == 0
 
 
@@ -199,7 +199,7 @@ def test_manual_review_resumes_the_same_artifacts(job, monkeypatch):
     answer = waiting.value.path.with_name(waiting.value.key + '.answer.json')
     answer.write_text(json.dumps({'findings': [], 'overall': 'Ready for human review'}))
     result = pipeline.build(job['id'], offline=True, skip_panel=True)
-    assert result['status'] == 'ready_for_review'
+    assert result['status'] == 'needs_input' and result['unanswered'] == 1
     assert len(calls) == 1 and core.sha256_file(d / 'resume.pdf') == before
     assert json.loads((d / 'meta.json').read_text())['version'] == version
 
@@ -215,7 +215,7 @@ def test_panel_makes_at_most_one_advisory_revision(job, monkeypatch):
         return {'done': False, 'revisions': ['Improve the evidence description']}
     monkeypatch.setattr(pipeline.panel, 'run', reject)
     result = pipeline.build(job['id'], offline=True)
-    assert result['status'] == 'ready_for_review' and rounds == [1]
+    assert result['status'] == 'needs_input' and result['unanswered'] == 1 and rounds == [1]
     assert not (core.job_dir(job['id']) / 'open_issues.md').exists()
 
 
@@ -228,7 +228,7 @@ def test_panel_stops_without_redrafting_when_only_new_evidence_can_meet_target(j
     monkeypatch.setattr(pipeline.panel, 'run', lambda *a: {
         'done': False, 'revisions': [], 'plan': {'needs_new_evidence': ['Held-out accuracy']}})
     result = pipeline.build(job['id'], offline=True)
-    assert result['status'] == 'ready_for_review' and drafts == [1]
+    assert result['status'] == 'needs_input' and result['unanswered'] == 1 and drafts == [1]
     assert not (core.job_dir(job['id']) / 'open_issues.md').exists()
 
 
@@ -236,13 +236,15 @@ def test_daily_run_resumes_drafted_and_reviewed_jobs(job, monkeypatch):
     import run_daily
     conn = shortlist(job)
     monkeypatch.setattr(run_daily.discover, 'run', lambda **k: [])
-    monkeypatch.setattr(run_daily.fit, 'run', lambda: [])
+    monkeypatch.setattr(run_daily.fit, 'run', run_daily.fit.FitBatch)
     seen = []
     monkeypatch.setattr(run_daily.packet, 'build', lambda jid: seen.append(jid) or
                         {'job_id': jid, 'status': 'waiting_for_claude'})
     for status in ('packet_drafted', 'reviewed'):
         core.set_status(conn, job['id'], status)
-        run_daily.main(['--no-web', '--no-alerts'])
+        with pytest.raises(SystemExit) as pending:
+            run_daily.main(['--no-web', '--no-alerts'])
+        assert pending.value.code == 3
     assert seen == [job['id'], job['id']]
 
 
@@ -391,7 +393,7 @@ def test_manual_mode_completes_real_review_and_panel(job, monkeypatch):
                 task.with_name(key + '.answer.json').write_text(json.dumps(answers[schema]))
     else:
         pytest.fail('Manual review/panel did not converge after answering all queued tasks')
-    assert result['status'] == 'ready_for_review' and len(calls) == 1
+    assert result['status'] == 'needs_input' and result['unanswered'] == 1 and len(calls) == 1
     assert result['review_mode'] == 'self'
     state = json.loads((core.job_dir(job['id']) / 'packet_state.json').read_text())
     assert state['phase'] == 'complete' and state['panel_round'] == 1
@@ -416,6 +418,6 @@ def test_mark_applied_cannot_select_an_old_draft(packet):
     jid = json.loads((packet / 'meta.json').read_text())['job_id']
     core.record_document(conn, jid, 'resume', packet / 'resume.pdf')
     (packet / 'resume.pdf').write_bytes(b'new unrecorded draft')
-    with pytest.raises(core.JobbotError, match='differs from the recorded'):
+    with pytest.raises(core.JobbotError, match='Select the submitted'):
         tracker.mark_applied(jid)
     assert conn.execute('SELECT COUNT(*) FROM actions').fetchone()[0] == 0

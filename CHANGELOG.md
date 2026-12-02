@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Record the exact submitted résumé by archive version or file. Keep the matching tagged source for wording reuse; never substitute a newer draft during interview prep. Application and follow-up writes are atomic, and SQLite prevents new duplicate application actions without altering existing history.
+- Preserve manual skips across scoring and drafting until explicitly undone. Show unanswered application questions in the needs-input queue, CLI, dashboard, and daily report.
+- Apply the salary floor on posting refresh and before drafting, including pay-only changes and structured zero ceilings. Unknown pay remains eligible.
+- Report scored, pending, stale, and failed fit work consistently in the CLI and daily runner. Reinstall the timer to treat manual-task exit 3 as an expected pause in systemd.
+
 ## 1.1.0 — 2026-12-02
 
 Personal files now live outside the checkout, plus new sources, cheaper scoring and better tracking:

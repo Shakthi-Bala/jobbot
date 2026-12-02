@@ -172,32 +172,34 @@ def _key(url: str):
     return discover.posting_key(url) or clean_url(url)
 
 
-def _still_live(conn, row, errors: list[str] | None = None) -> bool | None:
+def _still_live(conn, row, errors: list[str] | None = None, *, min_pay: int = 0) -> bool | None:
     """True/False from the ATS; None when it cannot be checked (not an ATS URL, or an error)."""
     if not discover.parse_ats_url(row["url"] or ""):
         # A career-site link to an ATS posting (?gh_jid=) cannot be fetched, but its board
         # poll closes it when it goes; never close it on the list's word alone.
         return True if discover.posting_key(row["url"] or "") else None
     try:
-        live = discover.fetch_by_url(row["url"])
+        live = discover.fetch_by_url(row['url'])
+        if live:
+            discover.refresh_posting(conn, row, live, min_pay=min_pay)
     except (httpx.HTTPError, core.JobbotError, ValueError, TypeError, KeyError) as e:
         if errors is not None:
             errors.append("Simplify posting recheck")
         core.warn(f"Simplify recheck skipped ({type(e).__name__}): {row['url']}")
         return True                      # unknown: never close on an error
-    if live is not None:
+    if live is not None and not live:
         conn.execute("UPDATE jobs SET last_verified=? WHERE id=?", (core.now(), row["id"]))
         conn.commit()
     return live is not None
 
 
 def reconcile(conn, open_keys: set, closed_keys: set, complete: bool, dry_run: bool = False,
-              errors: list[str] | None = None) -> list[str]:
+              errors: list[str] | None = None, *, min_pay: int = 0) -> list[str]:
     """Close tracked jobs whose Simplify listing closed or (if `complete`) disappeared.
     Greenhouse/Lever/Ashby postings are rechecked first: Simplify's word alone never
     closes a posting that is still live. Other hosts cannot be checked, so the list decides."""
     closed = []
-    for row in conn.execute("SELECT id, url, source FROM jobs WHERE active=1 AND url IS NOT NULL").fetchall():
+    for row in conn.execute("SELECT * FROM jobs WHERE active=1 AND url IS NOT NULL").fetchall():
         key = _key(row["url"])
         if key in open_keys:
             continue
@@ -210,7 +212,7 @@ def reconcile(conn, open_keys: set, closed_keys: set, complete: bool, dry_run: b
         if dry_run:
             closed.append(row["id"])
             continue
-        live = _still_live(conn, row, errors)
+        live = _still_live(conn, row, errors, min_pay=min_pay)
         if live:
             continue
         discover.close_posting(conn, row["id"], reason + ("; posting gone from its ATS" if live is False else ""))
@@ -219,15 +221,15 @@ def reconcile(conn, open_keys: set, closed_keys: set, complete: bool, dry_run: b
 
 
 def verify_postings(conn, days: float = 3, limit: int = 50,
-                    errors: list[str] | None = None) -> list[str]:
+                    errors: list[str] | None = None, *, min_pay: int = 0) -> list[str]:
     """Recheck open Simplify jobs on their ATS; close the ones that return nothing."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
-    rows = conn.execute("SELECT id, url, status FROM jobs WHERE source='simplify' AND active=1 "
+    rows = conn.execute("SELECT * FROM jobs WHERE source='simplify' AND active=1 "
                         "AND (last_verified IS NULL OR last_verified < ?) ORDER BY last_verified LIMIT ?",
                         (cutoff, limit)).fetchall()
     closed = []
     for row in rows:
-        if _still_live(conn, row, errors) is False:
+        if _still_live(conn, row, errors, min_pay=min_pay) is False:
             discover.close_posting(conn, row["id"], "posting no longer live on its ATS")
             closed.append(row["id"])
     return closed
@@ -277,9 +279,10 @@ def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run:
             full |= {"company": job["company"], "source": "simplify",
                      "posted_at": full.get("posted_at") or job["posted_at"]}
             new_ids += discover.upsert_jobs(conn, [full], targets, min_pay=min_pay)
-    closed = reconcile(conn, open_keys, closed_keys, complete, dry_run, errors) if open_keys or closed_keys else []
+    closed = (reconcile(conn, open_keys, closed_keys, complete, dry_run, errors, min_pay=min_pay)
+              if open_keys or closed_keys else [])
     if not dry_run:
-        closed += verify_postings(conn, float(cfg.get("verify_days", 3)), errors=errors)
+        closed += verify_postings(conn, float(cfg.get("verify_days", 3)), errors=errors, min_pay=min_pay)
     path = core.OUT / "simplify" / "needs_description.md"
     if not dry_run:
         write_queue(manual)

@@ -28,8 +28,8 @@ CREATE TABLE IF NOT EXISTS documents (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   job_id TEXT, kind TEXT,            -- resume | cover_letter | answers | outreach
   path TEXT, sha256 TEXT, version INTEGER,
-  review_status TEXT,                -- pending | changes_requested | passed
-  created_at TEXT
+  review_status TEXT,                -- pending | changes_requested | needs_input | passed
+  created_at TEXT, tagged_path TEXT   -- archived fact-tagged source for a resume, if available
 );
 
 CREATE TABLE IF NOT EXISTS contacts (
@@ -58,3 +58,15 @@ CREATE TABLE IF NOT EXISTS followups (
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
 CREATE INDEX IF NOT EXISTS idx_docs_job ON documents(job_id);
 CREATE INDEX IF NOT EXISTS idx_followups_due ON followups(due, done);
+CREATE INDEX IF NOT EXISTS idx_applied_job ON actions(job_id) WHERE action='applied';
+CREATE INDEX IF NOT EXISTS idx_manual_job ON actions(job_id, id) WHERE actor='me' AND action IN ('skip','unskip');
+
+-- Enforce one new application per job without rewriting legacy duplicate history.
+CREATE TRIGGER IF NOT EXISTS one_application_insert BEFORE INSERT ON actions
+WHEN NEW.action='applied' AND EXISTS (SELECT 1 FROM actions WHERE job_id=NEW.job_id AND action='applied')
+BEGIN SELECT RAISE(ABORT, 'application already recorded'); END;
+
+CREATE TRIGGER IF NOT EXISTS one_application_move BEFORE UPDATE OF job_id, action ON actions
+WHEN NEW.action='applied' AND (OLD.action IS NOT NEW.action OR OLD.job_id IS NOT NEW.job_id)
+AND EXISTS (SELECT 1 FROM actions WHERE job_id=NEW.job_id AND action='applied')
+BEGIN SELECT RAISE(ABORT, 'application already recorded'); END;
