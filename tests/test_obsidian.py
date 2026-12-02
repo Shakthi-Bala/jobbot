@@ -108,3 +108,31 @@ def test_unparseable_frontmatter_is_never_rewritten(vault, job):
     note.write_text(broken)
     core.connect().execute("UPDATE jobs SET status='needs_input' WHERE id=?", (job["id"],)).connection.commit()
     assert obsidian.sync(cfg=cfg)["written"] == 0 and note.read_text() == broken
+
+
+def test_sync_preserves_frontmatter_comments_and_updates_existing_closed_notes(vault, job):
+    cfg = {"vault": str(vault)}
+    result = obsidian.sync(cfg=cfg)
+    note = next(result['folder'].glob('Example*.md'))
+    note.write_text(note.read_text().replace('status: shortlisted', '# My status note\nstatus: shortlisted # inline'))
+    with core.connect() as conn:
+        conn.execute("UPDATE jobs SET status='closed', active=0 WHERE id=?", (job['id'],))
+    assert obsidian.sync(cfg=cfg)['written'] == 1
+    assert '# My status note\nstatus: closed # inline' in note.read_text()
+
+
+def test_sync_does_not_overwrite_intervening_edits(vault, job, monkeypatch):
+    cfg = {"vault": str(vault)}
+    result = obsidian.sync(cfg=cfg)
+    note = next(result['folder'].glob('Example*.md'))
+    real = obsidian._replace_note
+    def edit_then_replace(path, text, snapshot):
+        if path == note:
+            path.write_text(path.read_text() + '\nMy concurrent edit.\n')
+        real(path, text, snapshot)
+    monkeypatch.setattr(obsidian, '_replace_note', edit_then_replace)
+    with core.connect() as conn:
+        conn.execute("UPDATE jobs SET status='closed' WHERE id=?", (job['id'],))
+    result = obsidian.sync(cfg=cfg)
+    assert result['conflicts'] == [note.name] and result['written'] == 0
+    assert 'My concurrent edit.' in note.read_text()
