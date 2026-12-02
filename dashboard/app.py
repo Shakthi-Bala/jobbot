@@ -44,7 +44,7 @@ with tabs[0]:
         st.subheader('Packets ready for review')
         st.dataframe(pd.DataFrame(ready, columns=['id', 'title', 'company']), hide_index=True, width='stretch')
         st.subheader('Need your input')
-        st.dataframe(pd.DataFrame(needs, columns=['id', 'title', 'company', 'unanswered']),
+        st.dataframe(pd.DataFrame(needs, columns=['id', 'title', 'company', 'issue']),
                      hide_index=True, width='stretch')
     with c2:
         st.subheader("Follow-ups due")

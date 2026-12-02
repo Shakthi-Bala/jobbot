@@ -132,7 +132,15 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
         state = {"inputs": key, "phase": "draft", "fix_loops": 0, "panel_round": 0,
                  "blocking": [], "feedback": []}
     if state["phase"] == "complete":
-        return state["result"]
+        result = state["result"]
+        if result['status'] == 'ready_for_review':
+            from .tracker import missing_packet_files
+
+            draft_missing, archive_missing = missing_packet_files(conn, job_id, d)
+            if not draft_missing and archive_missing:
+                # The checkpoint matched the current bytes. Repair their archive without redrafting.
+                _record_documents(conn, job_id, d, 'passed')
+        return result
 
     while True:
         if state["phase"] == "draft":
