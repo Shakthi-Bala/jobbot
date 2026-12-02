@@ -8,18 +8,18 @@ import re
 
 _CODES = r'USD|CAD|AUD|NZD|SGD|HKD|EUR|GBP|CHF|JPY|CNY|INR'
 _CURRENCY = rf'(?:US\$|CA\$|C\$|AU\$|A\$|NZ\$|SG\$|HK\$|(?:{_CODES})\s*\$?|[$£€])'
-_MONEY = r'(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?'
+_MONEY = r'(?:\d{1,3}(?:[,.]\d{3})+(?!\d)|\d+(?:\.\d+)?)'
 _RANGE = re.compile(
-    rf'(?<![\w.,])(?P<c1>{_CURRENCY})?\s*(?P<lo>{_MONEY})\s*(?P<lk>[kK])?'
+    rf'(?<![\w.,])(?P<c1>{_CURRENCY})?\s*(?P<lo>{_MONEY})\s*(?P<lk>k|thousand\b)?'
     rf'\s*(?P<middle>{_CODES})?\s*(?:-|–|—|to)\s*'
-    rf'(?P<c2>{_CURRENCY})?\s*(?P<hi>{_MONEY})(?:[ \t]*(?P<hk>[kK]))?'
+    rf'(?P<c2>{_CURRENCY})?\s*(?P<hi>{_MONEY})(?:[ \t]*(?P<hk>k|thousand\b))?'
     rf'[ \t]*(?:[\[(][ \t]*(?P<bracket>{_CODES})[ \t]*[\])]|(?P<end>{_CODES})\b)?', re.I)
 _CLAUSE = re.compile(r'[;,+\n]|\.(?!\d)')
 _BASE = re.compile(r'\b(?:base(?:\s+(?:salary|pay|compensation))?|salary|wages?)\b', re.I)
 _TOTAL = re.compile(r'\b(?:total\s+compensation|ote|on[- ]target\s+earnings)\b', re.I)
 _NONBASE = re.compile(
     r'\b(?:bonus(?:es)?|stipends?|allowances?|reimbursements?|rsus?|equity|stock|'
-    r'ote|on[- ]target(?:\s+earnings)?|total\s+compensation)\b', re.I)
+    r'gift\s+cards?|perk(?:s)?|ote|on[- ]target(?:\s+earnings)?|total\s+compensation)\b', re.I)
 _CURRENCY_WORD = re.compile(rf'(?<!\w)({_CODES}|Canadian dollars?|Australian dollars?)(?!\w)', re.I)
 
 
@@ -89,6 +89,12 @@ def _ranges(text: str):
         offset = match.end()
 
 
+def _amount(value: str) -> float:
+    if re.fullmatch(r'\d{1,3}(?:\.\d{3})+', value):
+        value = value.replace('.', '')
+    return float(value.replace(',', ''))
+
+
 def parse_pay_text(text: str, *, hours_per_year: int = 2080, default_currency: str = 'USD') -> tuple[int, int] | None:
     # Bare numerical ranges are not salary evidence. A marker can occur at
     # either endpoint, including a trailing-only or bracketed currency code.
@@ -103,17 +109,21 @@ def parse_pay_text(text: str, *, hours_per_year: int = 2080, default_currency: s
         prefix, suffix = _component(text[left:match.start()], text[match.end():right])
         if not _usd(match, prefix, suffix, default_currency) or not _is_base(prefix, suffix):
             continue
-        lo = float(match['lo'].replace(',', '')) * (1000 if match['lk'] else 1)
-        hi = float(match['hi'].replace(',', '')) * (1000 if match['hk'] else 1)
+        lo = _amount(match['lo']) * (1000 if match['lk'] else 1)
+        hi = _amount(match['hi']) * (1000 if match['hk'] else 1)
         if match['hk'] and not match['lk'] and lo < 1000:
             lo *= 1000
         elif match['lk'] and not match['hk'] and hi < 1000:
             hi *= 1000
         monthly = (re.match(r'(?:USD\s*)?(?:per\s+month\b|/\s*(?:month|mo)\b|monthly\b)', suffix.strip(), re.I)
                    or re.search(r'monthly(?:\s+base)?(?:\s+(?:salary|pay))?\s*:?\s*$', prefix, re.I))
-        if monthly and hi <= 30000:
+        period = re.match(r'(?:USD\s*)?(?:per\s+|/\s*)?(week(?:ly)?|day|daily)\b', suffix.strip(), re.I)
+        if period:
+            scale = 52 if period[1].lower().startswith('week') else 260
+            lo, hi = lo * scale, hi * scale
+        elif monthly and hi <= 30000:
             lo, hi = lo * 12, hi * 12
-        elif hi < 1000 and (re.search(r'hour|/hr', prefix + suffix, re.I) or hi < 300):
+        elif hi < 1000 and re.search(r'\bhour(?:ly|s)?\b|/\s*hr\b', prefix + suffix, re.I):
             lo, hi = lo * hours_per_year, hi * hours_per_year
         if 20000 <= lo <= hi <= 2000000:
             lows.append(lo)

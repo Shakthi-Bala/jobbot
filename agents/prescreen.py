@@ -29,10 +29,10 @@ def _has(term: str, text: str) -> bool:
 
 
 def required_years(text: str) -> int | None:
-    """Smallest 'N+ years ... experience' in the posting (the entry bar), if any."""
+    """Largest stated lower bound for 'N+ years ... experience' in the posting (the entry bar), if any."""
     found = [int(m.group(1)) for m in YEARS_RE.finditer(text or "")]
     found = [n for n in found if 0 < n <= 20]
-    return min(found) if found else None
+    return max(found) if found else None
 
 
 def score(job, profile: dict) -> dict:
@@ -77,7 +77,7 @@ def score(job, profile: dict) -> dict:
         except (TypeError, ValueError):
             return None
     max_years = number(targets.get("max_years_experience"))
-    years = number(parsed.get("min_years_experience")) or required_years(job["raw_text"] or "")
+    years = max(number(parsed.get("min_years_experience")) or 0, required_years(job["raw_text"] or "") or 0)
     if max_years is not None and years and years > max_years:
         penalty = 25
         reasons.append(f"asks {years}+ years")

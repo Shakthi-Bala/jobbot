@@ -8,6 +8,7 @@ data/daily_log.md
 data/weekly_review.md
 data/run.log
 data/.run_daily.lock
+data/.gmail-alert-cursor
 data/applications.xlsx
 data/master_resume.yaml
 data/approved_bullets.yaml

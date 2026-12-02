@@ -6,6 +6,7 @@ profile/DB helpers too, so this module must stay free of heavy imports.
 from __future__ import annotations
 
 import csv
+from contextlib import contextmanager
 import hashlib
 import html
 import json
@@ -251,6 +252,19 @@ def untrusted(label: str, text: str) -> str:
 
 # ---------------------------------------------------------------------- db
 
+@contextmanager
+def workflow_lock():
+    """Serialize automation that changes the same workflow artifacts across processes."""
+    import fcntl
+    ensure_private()
+    with (DATA / '.run_daily.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise JobbotError('another jobbot workflow is already running; try again when it finishes') from None
+        yield  # closing the descriptor releases the lock, including after errors
+
+
 def connect(path: Path | None = None) -> sqlite3.Connection:
     path = path or DB_PATH
     if path == DB_PATH:
@@ -258,9 +272,13 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path, timeout=30)   # wait out the dashboard or a scheduled run
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout = 30000")
+    conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))
-    _migrate(conn)
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        _migrate(conn)
     return conn
 
 

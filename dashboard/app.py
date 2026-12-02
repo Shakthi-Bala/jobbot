@@ -38,7 +38,7 @@ with tabs[0]:
         st.dataframe(df(
             "SELECT j.id, j.comp_min AS pay_min, j.comp_max AS pay_max, f.score, j.title, "
             "j.company, j.location, j.deadline, j.url FROM jobs j JOIN fit f ON f.job_id=j.id "
-            f"WHERE j.status='shortlisted' ORDER BY {core.PAY_ORDER_SQL}, f.score DESC"),
+            f"WHERE j.active=1 AND j.status='shortlisted' ORDER BY {core.PAY_ORDER_SQL}, f.score DESC"),
             hide_index=True, width="stretch")
         st.subheader("Packets ready for review")
         st.dataframe(df("SELECT id, title, company FROM jobs WHERE status='ready_for_review'"),

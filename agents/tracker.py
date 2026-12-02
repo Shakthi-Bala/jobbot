@@ -141,7 +141,7 @@ def daily_log(new_ids: list[str], packets: list[dict]) -> str:
     new = set(new_ids)
     rows = conn.execute(
         "SELECT j.id, j.company, j.title, j.location, j.url, j.comp_max, f.score FROM jobs j "
-        "JOIN fit f ON f.job_id=j.id WHERE j.status='shortlisted' "
+        "JOIN fit f ON f.job_id=j.id WHERE j.active=1 AND j.status='shortlisted' "
         f"ORDER BY {core.PAY_ORDER_SQL}, f.score DESC").fetchall()
     lines += [f"- {'**new** ' if r['id'] in new else ''}{core.pay_band(r['comp_max'])} · "
               f"fit {r['score']} · {r['title']}, "

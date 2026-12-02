@@ -10,14 +10,13 @@ Run it while you're at the computer. Nothing is ever submitted or sent.
 from __future__ import annotations
 
 import argparse
-import contextlib
-import fcntl
 import sys
 import traceback
 
 from agents import core, discover, fit, packet, tracker
 
 CRASHED: list[str] = []
+FAILED: list[str] = []
 
 
 def run_stage(name, action):
@@ -25,7 +24,10 @@ def run_stage(name, action):
     pause the stage; an unexpected crash is logged, the run continues and exits non-zero."""
     try:
         return action()
+    except core.ManualTaskPending:
+        return []
     except core.JobbotError as e:
+        FAILED.append(name)
         core.log_decision('run_daily', None, f'{name}_error', str(e))
         core.warn(f'{name} paused: {e}')
         return []
@@ -37,21 +39,6 @@ def run_stage(name, action):
         return []
 
 
-@contextlib.contextmanager
-def single_run():
-    """One daily run at a time (a timer and a manual run must not interleave writes)."""
-    core.ensure_private()
-    with open(core.DATA / ".run_daily.lock", "w") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise core.JobbotError("another run_daily.py is already running; try again when it finishes")
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
-
-
 def main(argv=None) -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--top", type=int, default=3, help="packets to build per run")
@@ -61,25 +48,36 @@ def main(argv=None) -> None:
     p.add_argument("--fit-top", type=int, help="score only the N best pre-screened jobs per run")
     a = p.parse_args(argv)
     CRASHED.clear()
+    FAILED.clear()
+    discover.last_errors.clear()
     try:
-        with single_run():
+        with core.workflow_lock():
             _run(a)
     except core.JobbotError as e:
         print(f"error: {e}", file=sys.stderr)
         sys.exit(1)
     if CRASHED:
         sys.exit(2)
+    if FAILED:
+        sys.exit(1)
 
 
 def _run(a) -> None:
     print(f"=== jobbot daily run {core.now()} ===")
     new_ids = run_stage('discovery', lambda: discover.run(web=not a.no_web, alerts=not a.no_alerts))
+    if discover.last_errors:
+        FAILED.extend(discover.last_errors)
+        core.warn('discovery incomplete: ' + ', '.join(sorted(set(discover.last_errors))))
     print(f"discovered {len(new_ids)} new job(s)")
+    fit.last_errors = 0
     scored = run_stage('fit', lambda: fit.run() if a.fit_top is None else fit.run(top=a.fit_top))
     print(f"scored {len(scored)} job(s)")
-    if getattr(fit, "last_errors", 0) and not scored:
-        CRASHED.append("fit")   # every fit call failed (provider down, missing key): not a healthy run
-        core.warn(f"all {fit.last_errors} fit call(s) failed")
+    if fit.last_errors:
+        if not scored:
+            CRASHED.append("fit")  # preserve the all-failed exit status
+        else:
+            FAILED.append("fit")
+        core.warn(f"{fit.last_errors} fit call(s) failed")
 
     packets = []
     if not a.no_packets and a.top > 0:
@@ -94,6 +92,7 @@ def _run(a) -> None:
             except core.ManualTaskPending as e:
                 r = {"job_id": row["id"], "status": "waiting_for_claude", "reason": str(e)}
             except Exception as e:  # one bad packet must not stop the run
+                FAILED.append("packet")
                 core.log_decision("run_daily", row["id"], "packet_error", repr(e))
                 r = {"job_id": row["id"], "status": "error", "reason": repr(e)}
             print(f"packet {r['job_id']}: {r['status']}")

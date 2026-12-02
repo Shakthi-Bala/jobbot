@@ -175,7 +175,7 @@ def collect(conn, include_ids=()) -> list[dict]:
             "url": j["url"],
             "resume": d / "resume.pdf", "cover": d / "cover_letter.pdf",
             "answers": d / "answers.md", "review": d / "review.md", "gaps": d / "gaps.md",
-            "status": j["status"],
+            "status": j["status"] if j["active"] or j["status"] not in ("shortlisted", "discovered", "scored") else "inactive",
             "ats": f"{ats['score']}% / {ats['max_score']}%" if ats else "-",
             "gate": {"pass_to_human": "Pass", "reject": "Reject"}.get(last.get("gate"), "-"),
             "hm": {"interview": "Interview", "maybe": "Maybe", "no": "No"}.get(last.get("hiring_manager"), "-"),

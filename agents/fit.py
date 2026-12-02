@@ -136,6 +136,17 @@ def score_job(conn, job_id: str, profile: dict | None = None) -> dict:
     else:
         decision, status = "skip", "skipped"
 
+    # Claim the original snapshot atomically. A concurrent user action, refresh,
+    # closure or other scoring worker wins; do not overwrite it with stale output.
+    updated = conn.execute("UPDATE jobs SET status=? WHERE id=? AND status=? AND active=1 "
+                           "AND raw_text IS ? AND parsed_json IS ? "
+                           "AND status IN ('discovered','scored','shortlisted','skipped','blocked')",
+                           (status, job_id, job['status'], job['raw_text'], job['parsed_json']))
+    if not updated.rowcount:
+        conn.commit()
+        core.log_decision('fit', job_id, 'stale', 'job changed while scoring; result not stored')
+        return {"job_id": job_id, "score": score, "decision": "stale", "blockers": [],
+                "pay": core.pay_band(job['comp_max'])}
     conn.execute(
         "INSERT OR REPLACE INTO fit (job_id, score, strengths_json, gaps_json, restrictions_json, "
         "unknowns_json, questions_json, decision, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -143,8 +154,6 @@ def score_job(conn, job_id: str, profile: dict | None = None) -> dict:
          core.dumps(result.unknowns), core.dumps(result.questions), decision, core.now()),
     )
     conn.commit()
-    if job["status"] not in ("applied", "responded", "interview", "rejected", "offer", "closed"):
-        core.set_status(conn, job_id, status)
     from . import versions
     versions.assign(conn, job_id)
     reason = f"score {score} (threshold {threshold}); " + "; ".join(blockers + deal) \

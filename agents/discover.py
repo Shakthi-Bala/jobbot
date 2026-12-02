@@ -86,7 +86,8 @@ def _board_pay(lo, hi, interval, label, posting):
     if not valid(hi) or hi <= 0 or (lo is not None and (not valid(lo) or lo < 0 or lo > hi)):
         return _pay_from_text(posting)
     interval = (interval or '').lower()
-    mult = core.HOURS_PER_YEAR if 'hour' in interval else 12 if 'month' in interval else 1
+    mult = (core.HOURS_PER_YEAR if 'hour' in interval else 12 if 'month' in interval
+            else 52 if 'week' in interval else 260 if 'day' in interval or 'daily' in interval else 1)
     return _pay(lo * mult if lo is not None else None, hi * mult, label, 'ats')
 
 
@@ -221,7 +222,7 @@ def fetch_by_url(url: str) -> dict | None:
                     return job
             return None
     except httpx.HTTPStatusError as e:
-        if e.response.status_code == 404:
+        if e.response.status_code in (404, 410):
             return None
         raise
     return None
@@ -244,7 +245,10 @@ def matches_targets(job: dict, targets: dict) -> tuple[bool, str]:
     norm_title = core.normalize(title)  # strip punctuation: "Engineer," must match "Engineer"
     # token_sort, not token_set: extra words count against the match, so
     # "Mechanical Engineer, Robotics" no longer matches "Robotics Engineer".
-    title_hit = any(fuzz.token_sort_ratio(core.normalize(t), norm_title) >= 85 for t in titles)
+    seniority = r'\b(?:new grad(?:uate)?|early career|entry level|junior|jr|senior|sr|staff|principal|lead|iii|ii|iv)\b'
+    base_title = ' '.join(re.sub(seniority, '', norm_title).split())
+    title_hit = any(fuzz.token_sort_ratio(core.normalize(t), norm_title) >= 85
+                    or fuzz.token_sort_ratio(core.normalize(t), base_title) >= 85 for t in titles)
     kw_hit = any(_has_word(k, title) for k in includes)
     if titles and not (title_hit or kw_hit):
         return False, "title does not match any target title or keyword"
@@ -342,12 +346,16 @@ def apply_parse(conn, job_id: str, raw_text: str, parsed: ParsedPosting, raw_htm
     data["injection_flags"] = hidden_text_flags(raw_html)
     if parsed.injection_attempt:
         data["injection_flags"].append(f"model flagged: {parsed.injection_attempt}")
-    conn.execute("UPDATE jobs SET parsed_json=?, deadline=COALESCE(deadline, ?) WHERE id=?",
-                 (core.dumps(data), parsed.deadline, job_id))
+    updated = conn.execute("UPDATE jobs SET parsed_json=?, deadline=COALESCE(deadline, ?) "
+                           "WHERE id=? AND raw_text IS ? AND active=1",
+                           (core.dumps(data), parsed.deadline, job_id, raw_text))
+    if not updated.rowcount:
+        conn.commit()
+        return False
     max_years = targets.get("max_years_experience")
     if (max_years is not None and (parsed.min_years_experience or 0) > max_years
             and may_reopen(conn, job_id)):
-        conn.execute("UPDATE jobs SET status='skipped' WHERE id=?", (job_id,))
+        conn.execute("UPDATE jobs SET status='skipped' WHERE id=? AND status='discovered'", (job_id,))
         core.log_decision("discover", job_id, "excluded",
                           f"requires {parsed.min_years_experience}+ years")
         conn.commit()
@@ -419,15 +427,15 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
                 job.get("comp_text"), job.get("comp_source"))
         existing = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
         if existing:
-            changed = existing["raw_text"] != job["raw_text"]
+            changed = " ".join((existing["raw_text"] or "").split()) != " ".join(job["raw_text"].split())
+            if comp[:2] == (None, None) or (comp[0] is not None and comp[1] is not None and comp[0] > comp[1]):
+                comp = tuple(existing[k] for k in ('comp_min', 'comp_max', 'comp_currency', 'comp_text', 'comp_source'))
             reopened = existing['status'] == 'closed' and may_reopen(conn, jid)
             prior = status_before_close(conn, jid) if reopened else None
             conn.execute(
                 "UPDATE jobs SET last_verified=?, active=1, url=COALESCE(?, url), "
                 "title=?, location=?, req_id=?, raw_text=?, raw_html=?, "
-                "comp_min=COALESCE(?, comp_min), comp_max=COALESCE(?, comp_max), "
-                "comp_currency=COALESCE(?, comp_currency), comp_text=COALESCE(?, comp_text), "
-                "comp_source=COALESCE(?, comp_source) WHERE id=?",
+                "comp_min=?, comp_max=?, comp_currency=?, comp_text=?, comp_source=? WHERE id=?",
                 (core.now(), job.get("url"), job["title"], job.get("location", ""), job.get("req_id"),
                  job["raw_text"], job.get("raw_html", ""), *comp, jid))
             if reopened and prior and not changed:
@@ -457,7 +465,8 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
             continue
         ok, reason = matches_targets(job, targets)
         if not ok:
-            continue  # not logged: most postings at a company are irrelevant
+            core.log_decision('discover', jid, 'filtered', reason, [job.get('url') or ''])
+            continue
         if min_pay and job.get("comp_max") is not None and job["comp_max"] < min_pay:
             core.log_decision("discover", jid, "excluded",
                               f"pay tops out at ${job['comp_max']:,} (< ${min_pay:,} minimum)",
@@ -536,17 +545,23 @@ def mark_missing_inactive(conn, company: str, seen_ids: set[str], board=None) ->
 
 # ------------------------------------------------------------- sources
 
+last_errors: list[str] = []
+SOURCE_ERRORS = (httpx.HTTPError, core.JobbotError, ValueError, TypeError, KeyError)
+
+
 def poll_boards(conn, targets: dict, min_pay: int = 0) -> list[str]:
     new_ids = []
     for c in core.load_companies():
         ats, slug = c.get("ats"), c.get("slug")
         if not ats or not slug:
+            last_errors.append("board config")
             core.warn(f"skipping {c.get('name')}: needs ats + slug in companies.yaml")
             continue
         try:
             jobs = (fetch_board(ats, slug, c['region']) if c.get('region') else fetch_board(ats, slug))
         except (httpx.HTTPError, core.JobbotError, ValueError, TypeError, KeyError) as e:
             core.warn(f"{c.get('name')}: {e}")
+            last_errors.append("company board")
             core.log_decision("discover", None, "board_error", f"{c.get('name')}: {e}")
             continue
         name = c.get("name") or slug
@@ -554,8 +569,46 @@ def poll_boards(conn, targets: dict, min_pay: int = 0) -> list[str]:
             j["company"] = name
         new_ids += upsert_jobs(conn, jobs, targets, min_pay=min_pay)
         seen = {posting_id(conn, j) for j in jobs}
-        mark_missing_inactive(conn, name, seen, (ats, slug, c.get('region', 'us')))
+        # A list may be empty or truncated; absence alone is never a closure.
+        board = (ats, slug, c.get('region', 'us'))
+        if seen:
+            recheck(conn, [r for r in active_postings(conn) if r['id'] not in seen and _on_board(r, name, board)])
     return new_ids
+
+
+
+def active_postings(conn):
+    return conn.execute("SELECT * FROM jobs WHERE active=1").fetchall()
+
+
+def recheck(conn, rows) -> None:
+    for row in rows:
+        url = row['url'] or ''
+        parsed = parse_ats_url(url)
+        if not parsed:
+            continue
+        try:
+            if parsed[0] == 'ashby':
+                # The Ashby API is itself a board list. Only a hard 404/410
+                # from the exact public posting independently confirms removal.
+                response = httpx.get(url, headers=UA, timeout=TIMEOUT)
+                if response.status_code in (404, 410):
+                    live = None
+                else:
+                    if not response.is_redirect:
+                        response.raise_for_status()
+                    live = True
+            else:
+                live = fetch_by_url(url)
+        except SOURCE_ERRORS as exc:
+            last_errors.append('posting recheck')
+            core.warn(f"posting recheck failed ({type(exc).__name__}) for {row['id']}")
+            continue
+        if live is None:
+            close_posting(conn, row['id'], 'posting confirmed missing by its ATS endpoint')
+        else:
+            conn.execute('UPDATE jobs SET last_verified=? WHERE id=? AND active=1', (core.now(), row['id']))
+            conn.commit()
 
 
 def _company_name_for(slug: str, ats: str | None = None) -> str:
@@ -580,6 +633,7 @@ def ingest_urls(conn, urls: Iterable[str], targets: dict, source: str,
             job["source"] = source
             new_ids += upsert_jobs(conn, [job], targets, min_pay=min_pay)
         except (httpx.HTTPError, core.JobbotError, ValueError, TypeError, KeyError) as e:
+            last_errors.append("posting ingestion")
             core.warn(f"posting ingestion skipped ({type(e).__name__}): {url}")
             continue
     return new_ids
@@ -617,21 +671,26 @@ def gmail_credentials(interactive: bool = False):
     return creds
 
 
-def gmail_alert_urls(label: str = "jobbot/alerts", days: int = 3) -> list[str]:
-    """Read alerts using existing credentials; never open an interactive login."""
+def gmail_alert_urls(label: str = "jobbot/alerts", days: int = 3, *, after: int | None = None) -> list[str]:
+    """Read all pages of alerts using existing credentials; never open an interactive login."""
     creds = gmail_credentials()
     if creds is None:
         return []
     from googleapiclient.discovery import build
-    svc = build("gmail", "v1", credentials=creds, cache_discovery=False)
-    q = f'label:"{label}" newer_than:{days}d'
-    msgs = svc.users().messages().list(userId="me", q=q, maxResults=100).execute()
-    urls = []
-    for m in msgs.get("messages", []):
-        full = svc.users().messages().get(userId="me", id=m["id"], format="full").execute()
-        for body in _walk_parts(full.get("payload", {})):
-            urls += re.findall(r"https?://[^\s\"'<>]+", body)
-    return [u for u in urls if parse_ats_url(u)]
+    messages = build("gmail", "v1", credentials=creds, cache_discovery=False).users().messages()
+    q = f'label:"{label}" ' + (f'after:{after}' if after is not None else f'newer_than:{days}d')
+    urls: list[str] = []
+    page: dict = {}
+    while True:
+        batch = messages.list(userId="me", q=q, maxResults=100, **page).execute()
+        for m in batch.get("messages", []):
+            full = messages.get(userId="me", id=m["id"], format="full").execute()
+            for body in _walk_parts(full.get("payload", {})):
+                urls += re.findall(r"https?://[^\s\"'<>]+", body)
+        if not batch.get('nextPageToken'):
+            break
+        page = {'pageToken': batch['nextPageToken']}
+    return [u for u in dict.fromkeys(urls) if parse_ats_url(u)]
 
 
 def _walk_parts(part: dict) -> Iterable[str]:
@@ -679,6 +738,7 @@ def web_search_urls(targets: dict, max_queries: int = 4) -> list[str]:
 
 
 def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[str]:
+    last_errors.clear()
     profile = core.load_profile()
     targets = profile.get("targets", {})
     min_pay = core.min_salary(profile)
@@ -694,18 +754,29 @@ def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[st
                           f"{result['manual_path']}")
             if result.get("closed"):
                 core.warn(f"{len(result['closed'])} tracked job(s) closed: Simplify listing closed or posting gone")
-        except Exception as e:  # optional source; never fail the run on it
+        except Exception as e:
+            last_errors.append("Simplify")
             core.warn(f"Simplify lists skipped: {e}")
     if alerts:
         try:
-            new_ids += ingest_urls(conn, gmail_alert_urls(), targets, "alert_email", min_pay)
-        except Exception as e:  # optional source; never fail the run on it
+            cursor = core.DATA / '.gmail-alert-cursor'
+            now = int(datetime.now(timezone.utc).timestamp())
+            after = int(cursor.read_text()) if cursor.exists() else now - 30 * 86400
+            before_errors = len(last_errors)
+            new_ids += ingest_urls(conn, gmail_alert_urls(after=max(0, after - 3600)), targets, "alert_email", min_pay)
+            if (core.DATA / 'credentials.json').exists() and len(last_errors) == before_errors:
+                core.write_private(cursor, str(now))
+        except Exception as e:
+            last_errors.append('Gmail alerts')
             core.warn(f"gmail alerts skipped: {e}")
     if web:
         try:
             new_ids += ingest_urls(conn, web_search_urls(targets), targets, "web", min_pay)
         except Exception as e:
+            last_errors.append("web search")
             core.warn(f"web search skipped: {e}")
+    recheck(conn, [r for r in active_postings(conn) if r['source'] in ('web', 'alert_email') and
+                   r['id'] not in new_ids and (r['last_verified'] or '')[:10] != core.now()[:10]])
     from . import dedupe
     try:   # the same posting from two sources becomes one job
         merged = dedupe.run(conn, strong_only=True)["merged"]
