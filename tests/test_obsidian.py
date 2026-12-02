@@ -98,3 +98,13 @@ def test_ticked_task_outside_generated_block():
     assert obsidian.ticked_applied(f"---\njobbot_id: x\n---\n{block}\n## My notes\n- [x] Applied 12/2\n")
     assert obsidian.ticked_applied("- [X] I applied")
     assert not obsidian.ticked_applied("---\n: : bad yaml [\n---\nnothing")
+
+
+def test_unparseable_frontmatter_is_never_rewritten(vault, job):
+    cfg = {"vault": str(vault), "folder": "Jobs"}
+    obsidian.sync(cfg=cfg)
+    note = next((vault / "Jobs").glob("Example*.md"))
+    broken = note.read_text().replace("tags:", "my_notes: Interview: Tuesday\ntags:", 1)
+    note.write_text(broken)
+    core.connect().execute("UPDATE jobs SET status='needs_input' WHERE id=?", (job["id"],)).connection.commit()
+    assert obsidian.sync(cfg=cfg)["written"] == 0 and note.read_text() == broken

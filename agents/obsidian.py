@@ -120,13 +120,23 @@ TICKED_RE = re.compile(r"^\s*[-*]\s+\[[xX]\]\s+(?:I\s+)?applied\b", re.I | re.M)
 RECORDED = ("applied", "responded", "interview", "rejected", "offer", "closed")
 
 
-def _meta(text: str) -> dict:
+class UnreadableNote(ValueError):
+    """Frontmatter that is not a YAML mapping: never rewrite it, or your keys would be lost."""
+
+
+def _meta(text: str, strict: bool = False) -> dict:
     m = FRONT_RE.match(text)
     try:
         meta = (yaml.safe_load(m.group(1)) or {}) if m else {}
-    except yaml.YAMLError:
+    except yaml.YAMLError as e:
+        if strict:
+            raise UnreadableNote(str(e).splitlines()[0]) from e
         return {}
-    return meta if isinstance(meta, dict) else {}
+    if not isinstance(meta, dict):
+        if strict:
+            raise UnreadableNote("frontmatter is not a mapping")
+        return {}
+    return meta
 
 
 def ticked_applied(text: str) -> bool:
@@ -143,7 +153,7 @@ def ticked_applied(text: str) -> bool:
 def render(existing: str, front: dict, block: str) -> str:
     """Merge into an existing note, keeping everything jobbot does not own."""
     m = FRONT_RE.match(existing)
-    meta = _meta(existing)
+    meta = _meta(existing, strict=True)
     body = existing[m.end():] if m else existing
     meta = front | {k: v for k, v in meta.items() if k not in front}
     for key, value in USER_DEFAULTS.items():
@@ -189,12 +199,15 @@ def sync(dry_run: bool = False, cfg: dict | None = None) -> dict:
                  "tags": ["job"]}
         note = known.get(r["id"]) or target / _name(r)
         old = note.read_text(encoding="utf-8") if note.exists() else ""
-        if "tags" in front and old:
-            m = FRONT_RE.match(old)
-            mine = (yaml.safe_load(m.group(1)) or {}).get("tags") if m else None
+        try:
+            mine = _meta(old, strict=True).get("tags") if old else None
             if isinstance(mine, list):
                 front["tags"] = list(dict.fromkeys(["job", *mine]))
-        new = render(old, front, _block(r, fit, packet, cfg))
+            new = render(old, front, _block(r, fit, packet, cfg))
+        except UnreadableNote as e:
+            core.warn(f"obsidian: left {note.name} unchanged; fix its frontmatter ({e})")
+            entries.append((r, note))
+            continue
         entries.append((r, note))
         if old and r["status"] not in RECORDED and ticked_applied(old):
             reminders.append({"job_id": r["id"], "note": note, "label": f"{r['title']}, {r['company']}"})
