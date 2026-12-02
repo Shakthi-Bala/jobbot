@@ -29,7 +29,10 @@ JOB_RE = re.compile(r"[A-Za-z0-9_-]{4,64}")
 COMMANDS = {
     "discover": {"--no-web", "--no-alerts", "--no-simplify"},
     "simplify": {"--dry-run"},
-    "fit": set(),
+    "fit": {"--top"},
+    "prescreen": {"--top"},
+    "dedupe": {"--dry-run"},
+    "doctor": set(),
     "packet": {"--skip-review", "--offline", "--force"},
     "checks": {"--offline", "--outreach"},
     "outreach": set(),
@@ -130,12 +133,35 @@ def answer_task(key: str, answer: dict | str, replace: bool = False) -> str:
     return f"saved {target.name} ({name}); re-run the paused command to continue"
 
 
-def add_job(company: str, title: str, description: str, location: str = "", url: str = "") -> dict:
+# Text a browser shows instead of a posting: a bot check, a login wall or an error page.
+NOT_A_POSTING = re.compile(r"verify you are human|checking your browser|enable javascript|cloudflare ray id|"
+                           r"access denied|page not found|sign in to (?:continue|apply)|"
+                           r"this job (?:posting )?is no longer available|position has been filled", re.I)
+
+
+def postings_to_add() -> list[dict]:
+    """Simplify listings on hosts jobbot does not fetch (Workday, company sites)."""
+    from . import simplify
+    return simplify.queue(core.connect())
+
+
+def add_job(company: str, title: str, description: str, location: str = "", url: str = "",
+            req_id: str = "") -> dict:
     from . import discover
-    if len(description.strip()) < 200:
+    description = description.strip()
+    if len(description) < 200:
         raise core.JobbotError("Paste the full job description (at least 200 characters)")
-    jid = discover.add_manual(company.strip(), title.strip(), description, location.strip(), url.strip())
-    return {"job_id": jid, "pending_tasks": len(core.pending_tasks())}
+    if NOT_A_POSTING.search(description[:2000]) and len(description) < 3000:
+        raise core.JobbotError("This looks like a bot check, login wall or closed-posting page, not a job "
+                               "description; skip it and tell the user")
+    if url and not re.fullmatch(r"https://[^\s]+", url.strip()):
+        raise core.JobbotError("url must be the posting's https:// address")
+    if not company.strip() or not title.strip():
+        raise core.JobbotError("company and title are required")
+    jid = discover.add_manual(company.strip(), title.strip(), description, location.strip(), url.strip(),
+                              req_id.strip())
+    return {"job_id": jid, "pending_tasks": len(core.pending_tasks()),
+            "next": f"run fit with args [\"{jid}\"]"}
 
 
 def run(command: str, args: list[str] | None = None) -> dict:
@@ -173,8 +199,12 @@ TOOLS = {
                     "Follow AGENTS.md: cite only real evidence, never invent facts or scores.",
                     _schema({"key": S, "answer": {"type": ["object", "string"]},
                              "replace": {"type": "boolean"}}, ["key", "answer"])),
-    "add_job": (add_job, "Add a job from a pasted description (e.g. a Workday posting the user opened).",
-                _schema({"company": S, "title": S, "description": S, "location": S, "url": S},
+    "postings_to_add": (postings_to_add, "Simplify listings jobbot cannot fetch (Workday, company sites). "
+                        "Open each url in your own browser, copy the full description text verbatim, "
+                        "then call add_job. Never log in, fill forms or click Apply.", _schema({}, [])),
+    "add_job": (add_job, "Add a job from its full description text, copied verbatim from the posting page "
+                "(e.g. a Workday posting from postings_to_add). Do not summarize or edit it.",
+                _schema({"company": S, "title": S, "description": S, "location": S, "url": S, "req_id": S},
                         ["company", "title", "description"])),
     "run": (run, "Run a safe jobbot command: " + ", ".join(COMMANDS) + ". Re-run the same command after "
             "answering its tasks. Applying, sending and outcomes are never available here.",

@@ -131,6 +131,36 @@ def _needs_description(jobs: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def queue_paths():
+    folder = core.OUT / "simplify"
+    return folder / "needs_description.md", folder / "needs_description.json"
+
+
+def write_queue(manual: list[dict]) -> None:
+    """The postings to paste (or for an assistant to open and add). An empty run clears
+    the queue, so it never lists jobs that were added or have closed since."""
+    md, js = queue_paths()
+    if not manual:
+        md.unlink(missing_ok=True)
+        js.unlink(missing_ok=True)
+        return
+    md.parent.mkdir(parents=True, exist_ok=True)
+    md.write_text(_needs_description(manual))
+    js.write_text(json.dumps([{k: j.get(k) for k in ("company", "title", "location", "url", "posted_at",
+                                                    "sponsorship")} for j in manual], indent=1))
+
+
+def queue(conn) -> list[dict]:
+    """Queued postings that are still not tracked."""
+    _, js = queue_paths()
+    try:
+        items = json.loads(js.read_text()) if js.exists() else []
+    except ValueError:
+        return []
+    known = _known_urls(conn)
+    return [i for i in items if isinstance(i, dict) and i.get("url") and _key(i["url"]) not in known]
+
+
 def _key(url: str):
     return discover.posting_key(url) or clean_url(url)
 
@@ -235,8 +265,7 @@ def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run:
     if not dry_run:
         closed += verify_postings(conn, float(cfg.get("verify_days", 3)))
     path = core.OUT / "simplify" / "needs_description.md"
-    if manual and not dry_run:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(_needs_description(manual))
+    if not dry_run:
+        write_queue(manual)
     return {"new_ids": new_ids, "matched": matched, "manual": len(manual),
             "manual_path": path if manual else None, "closed": closed}
