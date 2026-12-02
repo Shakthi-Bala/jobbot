@@ -74,3 +74,26 @@ def test_doctor_finds_stray_private_copies(env, tmp_path):
     (deep / "tracker.db").write_text("x")                 # deeper than the scan: ignored
     out = doctor.stray_copies(tmp_path / "home")
     assert len(out) == 1 and str(stray) in out[0][2] and out[0][0] == doctor.WARN
+
+
+@needs_gpg
+def test_failed_archive_leaves_no_backup_and_db_is_snapshotted(env, outside, gpg_home, monkeypatch):
+    import tarfile
+    conn = core.connect()
+    conn.execute("INSERT INTO jobs (id, company, title) VALUES ('j1', 'A', 'T')")
+    conn.commit()
+    out = backup.create(outside / "ok", passphrase_file=gpg_home)
+    names = subprocess.run(f"gpg --batch --pinentry-mode loopback --passphrase-file {gpg_home} -d {out} | tar tz",
+                           shell=True, capture_output=True, text=True).stdout.split()
+    assert names.count(f"{core.PRIVATE.name}/data/tracker.db") == 1
+    assert not any(".private-" in n for n in names) and not list(core.DATA.glob(".private-backup-*"))
+
+    real_add = tarfile.TarFile.add
+
+    def boom(self, name, *a, **kw):
+        real_add(self, name, *a, **kw)
+        raise FileNotFoundError("vanished")
+    monkeypatch.setattr(tarfile.TarFile, "add", boom)
+    with pytest.raises(FileNotFoundError):
+        backup.create(outside / "bad", passphrase_file=gpg_home)
+    assert list((outside / "bad").iterdir()) == []
