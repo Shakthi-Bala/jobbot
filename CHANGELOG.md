@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add a no-AI pre-screen (`python jobbot.py prescreen`) that ranks the unscored backlog by target titles, keywords, profile skills and required years; `fit --top N` and `run_daily.py --fit-top N` score only the best N, so model calls go to the strongest matches. It orders work and never skips a job.
 - Add an Obsidian connector (`python jobbot.py obsidian`, configured in the private `data/connectors.yaml`): one note per job plus a dashboard, user text and frontmatter preserved, notes found by `jobbot_id`. Strengths are opt-in; vaults inside a git repository are refused unless `allow_git: true`.
 - Add a dependency-free MCP server (`python jobbot.py mcp`, setup via `mcp-config`) with tools to list and read jobs, read and answer manual-mode tasks with schema validation, add pasted postings, and run an allow-list of safe commands. Applying, sending, outcomes, approvals and the spreadsheet are not exposed.
 - Add the SimplifyJobs GitHub lists (new grad, internships) as an opt-in discovery source (`simplify:` in `companies.yaml`, `python jobbot.py simplify [--dry-run]`). Greenhouse, Lever and Ashby links are fetched in full; other hosts go to `out/simplify/needs_description.md` with an `add-jd` command. The list JSON is cached with ETags.

@@ -4,7 +4,8 @@
     python jobbot.py init                      create the tracker DB, copy example data
     python jobbot.py discover [--no-web] [--no-alerts] [--no-simplify]
     python jobbot.py simplify [--dry-run]      new-grad/internship postings from the SimplifyJobs lists
-    python jobbot.py fit [JOB_ID ...]
+    python jobbot.py prescreen [--top N]        rank the unscored backlog by titles/keywords (no AI)
+    python jobbot.py fit [JOB_ID ...] [--top N]  --top: only the N best pre-screened jobs
     python jobbot.py add-jd FILE --company C --title T [--location L --url U --req-id R]
     python jobbot.py packet JOB_ID [--skip-review] [--offline] [--force]
     python jobbot.py approve JOB_ID            keep this packet's bullet wording for later jobs
@@ -132,9 +133,20 @@ def cmd_gmail_auth(_):
     print('Gmail authorization saved; discovery can now read existing job alerts')
 
 
+def cmd_prescreen(a):
+    from agents import prescreen
+    ranked = prescreen.rank()
+    for r in ranked[:a.top]:
+        print(f"{r['job_id']}  {r['score']:>3}  {core.pay_band(r['comp_max']):<15} "
+              f"{r['title']}, {r['company']}  ({'; '.join(r['reasons']) or 'no target match'})")
+    print(f"{len(ranked)} unscored job(s); score the best with: python jobbot.py fit --top N")
+
+
 def cmd_fit(a):
     from agents import fit
-    for r in fit.run(a.job_ids or None):
+    if a.job_ids and a.top is not None:
+        raise core.JobbotError("use either JOB_IDs or --top, not both")
+    for r in fit.run(a.job_ids or None, top=a.top):
         extra = f" blocked by: {'; '.join(r['blockers'])}" if r["blockers"] else ""
         print(f"{r['job_id']}  {r['pay']:<15} {r['score']:>3}  {r['decision']}{extra}")
     _pending_note()
@@ -371,7 +383,10 @@ def main(argv=None):
     s = sub.add_parser("simplify", help="new-grad/internship postings from the SimplifyJobs GitHub lists")
     s.set_defaults(fn=cmd_simplify); s.add_argument("--dry-run", action="store_true",
                                                     help="count matches without fetching or saving")
+    s = sub.add_parser("prescreen", help="rank the unscored backlog by titles and keywords (no AI)")
+    s.set_defaults(fn=cmd_prescreen); s.add_argument("--top", type=int, default=25)
     s = sub.add_parser("fit"); s.set_defaults(fn=cmd_fit); s.add_argument("job_ids", nargs="*")
+    s.add_argument("--top", type=int, help="score only the N best pre-screened backlog jobs")
     s = sub.add_parser("add-jd"); s.set_defaults(fn=cmd_add_jd)
     s.add_argument("file", help="text file with the job description, or - for stdin")
     s.add_argument("--company", required=True); s.add_argument("--title", required=True)

@@ -134,6 +134,8 @@ The command prints a job ID and the next step. In manual mode, complete any pend
 python jobbot.py discover --no-alerts
 python jobbot.py ingest POSTING_URL
 python jobbot.py jobs
+python jobbot.py prescreen           # rank the unscored backlog by titles and keywords, no AI
+python jobbot.py fit --top 10        # spend model calls on the ten best matches only
 ```
 
 ### 2. Build and review
