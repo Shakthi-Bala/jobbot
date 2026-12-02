@@ -11,13 +11,19 @@ Listings pass your target filters (titles, keywords, locations) first. Greenhous
 and Ashby links are fetched in full and enter the tracker like any board posting. Other
 links (Workday, company sites) carry no description we may fetch, so they are written to
 out/simplify/needs_description.md for you to paste with `add-jd`. Nothing is guessed.
+
+Closures: a tracked job is closed when Simplify marks its listing inactive, when a job
+added from Simplify drops off every list (only if all lists downloaded), or when its
+Greenhouse/Lever/Ashby posting is gone (rechecked every `verify_days`, default 3).
+Postings on those three ATSs are always rechecked before a list-based closure.
+Jobs you already applied to stay applied; they only become inactive.
 Plain software: no AI.
 """
 from __future__ import annotations
 
 import json
 import shlex
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
@@ -99,10 +105,14 @@ def candidates(listings: list[dict], targets: dict, cfg: dict, now: float | None
     return sorted(found, key=lambda j: j["posted_at"] or "", reverse=True)
 
 
-def _known_urls(conn) -> set[str]:
+def _known_urls(conn) -> set:
+    """Tracked postings. An automatically closed ATS posting is not 'known', so a listing
+    that comes back is fetched again and reopens the job."""
     known = set()
-    for row in conn.execute("SELECT url FROM jobs WHERE url IS NOT NULL"):
+    for row in conn.execute("SELECT id, url, active FROM jobs WHERE url IS NOT NULL"):
         parsed = discover.parse_ats_url(row["url"])
+        if parsed and not row["active"] and discover.may_reopen(conn, row["id"]):
+            continue
         known.add(parsed if parsed else clean_url(row["url"]))
     return known
 
@@ -122,19 +132,83 @@ def _needs_description(jobs: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def _key(url: str):
+    return discover.parse_ats_url(url) or clean_url(url)
+
+
+def _still_live(conn, row) -> bool | None:
+    """True/False from the ATS; None when it cannot be checked (not an ATS URL, or an error)."""
+    if not discover.parse_ats_url(row["url"] or ""):
+        return None
+    try:
+        live = discover.fetch_by_url(row["url"])
+    except (httpx.HTTPError, core.JobbotError, ValueError, TypeError, KeyError) as e:
+        core.warn(f"Simplify recheck skipped ({type(e).__name__}): {row['url']}")
+        return True                      # unknown: never close on an error
+    if live is not None:
+        conn.execute("UPDATE jobs SET last_verified=? WHERE id=?", (core.now(), row["id"]))
+        conn.commit()
+    return live is not None
+
+
+def reconcile(conn, open_keys: set, closed_keys: set, complete: bool, dry_run: bool = False) -> list[str]:
+    """Close tracked jobs whose Simplify listing closed or (if `complete`) disappeared.
+    Greenhouse/Lever/Ashby postings are rechecked first: Simplify's word alone never
+    closes a posting that is still live. Other hosts cannot be checked, so the list decides."""
+    closed = []
+    for row in conn.execute("SELECT id, url, source FROM jobs WHERE active=1 AND url IS NOT NULL").fetchall():
+        key = _key(row["url"])
+        if key in open_keys:
+            continue
+        if key in closed_keys:
+            reason = "Simplify lists the posting as closed"
+        elif row["source"] == "simplify" and complete:
+            reason = "no longer on any Simplify list"
+        else:
+            continue
+        if dry_run:
+            closed.append(row["id"])
+            continue
+        live = _still_live(conn, row)
+        if live:
+            continue
+        discover.close_posting(conn, row["id"], reason + ("; posting gone from its ATS" if live is False else ""))
+        closed.append(row["id"])
+    return closed
+
+
+def verify_postings(conn, days: float = 3, limit: int = 50) -> list[str]:
+    """Recheck open Simplify jobs on their ATS; close the ones that return nothing."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat(timespec="seconds")
+    rows = conn.execute("SELECT id, url, status FROM jobs WHERE source='simplify' AND active=1 "
+                        "AND (last_verified IS NULL OR last_verified < ?) ORDER BY last_verified LIMIT ?",
+                        (cutoff, limit)).fetchall()
+    closed = []
+    for row in rows:
+        if _still_live(conn, row) is False:
+            discover.close_posting(conn, row["id"], "posting no longer live on its ATS")
+            closed.append(row["id"])
+    return closed
+
+
 def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run: bool = False) -> dict:
     cfg = cfg if cfg is not None else config()
     if not cfg:
-        return {"new_ids": [], "matched": 0, "manual": 0}
+        return {"new_ids": [], "matched": 0, "manual": 0, "closed": []}
     known = _known_urls(conn)
     new_ids, manual, matched = [], [], 0
+    open_keys, closed_keys, complete = set(), set(), True
     for name in cfg["lists"]:
         repo = repo_for(name)
         try:
             listings = fetch_listings(repo)
         except (httpx.HTTPError, ValueError) as e:
             core.warn(f"Simplify list {repo} skipped: {e}")
+            complete = False
             continue
+        for item in listings:
+            if isinstance(item, dict) and item.get("url"):
+                (open_keys if item.get("active") else closed_keys).add(_key(str(item["url"])))
         for job in candidates(listings, targets, cfg):
             parsed = discover.parse_ats_url(job["url"])
             if (parsed or job["url"]) in known:
@@ -156,9 +230,12 @@ def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run:
             full |= {"company": job["company"], "source": "simplify",
                      "posted_at": full.get("posted_at") or job["posted_at"]}
             new_ids += discover.upsert_jobs(conn, [full], targets, min_pay=min_pay)
+    closed = reconcile(conn, open_keys, closed_keys, complete, dry_run) if open_keys or closed_keys else []
+    if not dry_run:
+        closed += verify_postings(conn, float(cfg.get("verify_days", 3)))
     path = core.OUT / "simplify" / "needs_description.md"
     if manual and not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(_needs_description(manual))
     return {"new_ids": new_ids, "matched": matched, "manual": len(manual),
-            "manual_path": path if manual else None}
+            "manual_path": path if manual else None, "closed": closed}

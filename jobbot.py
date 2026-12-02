@@ -106,6 +106,9 @@ def cmd_simplify(a):
     profile = core.load_profile()
     r = simplify.run(core.connect(), profile.get('targets', {}), core.min_salary(profile), cfg, a.dry_run)
     print(f"{r['matched']} new listing(s) match your targets; {r['manual']} need a pasted description")
+    if r.get('closed'):
+        print(f"{len(r['closed'])} tracked job(s) {'would be' if a.dry_run else ''} closed: "
+              "the listing closed or the posting is gone".replace("  ", " "))
     if a.dry_run:
         return
     if r['manual_path']:

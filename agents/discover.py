@@ -453,6 +453,20 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
     return new_ids
 
 
+RECORDED = ("applied", "responded", "interview", "rejected", "offer", "closed")
+
+
+def close_posting(conn, job_id: str, reason: str) -> None:
+    """The posting is gone: inactive, and `closed` unless you already recorded an outcome.
+    The closure is automatic, so a posting that comes back reopens (see may_reopen)."""
+    row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+    conn.execute("UPDATE jobs SET active=0 WHERE id=?", (job_id,))
+    if row and row["status"] not in RECORDED:
+        conn.execute("UPDATE jobs SET status='closed' WHERE id=?", (job_id,))
+    conn.commit()
+    core.log_decision("discover", job_id, "closed", reason)
+
+
 def mark_missing_inactive(conn, company: str, seen_ids: set[str], board=None) -> int:
     rows = conn.execute("SELECT id, url FROM jobs WHERE company=? AND active=1 AND source IN "
                         "('greenhouse','lever','ashby')", (company,)).fetchall()
@@ -628,6 +642,8 @@ def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[st
             if result["manual"]:
                 core.warn(f"{result['manual']} Simplify listing(s) need a pasted description: "
                           f"{result['manual_path']}")
+            if result.get("closed"):
+                core.warn(f"{len(result['closed'])} tracked job(s) closed: Simplify listing closed or posting gone")
         except Exception as e:  # optional source; never fail the run on it
             core.warn(f"Simplify lists skipped: {e}")
     if alerts:
