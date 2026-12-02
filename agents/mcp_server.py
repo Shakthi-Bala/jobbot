@@ -29,6 +29,7 @@ JOB_RE = re.compile(r"[A-Za-z0-9_-]{4,64}")
 COMMANDS = {
     "discover": {"--no-web", "--no-alerts", "--no-simplify"},
     "simplify": {"--dry-run"},
+    "boards": {"--top", "--all"},
     "fit": {"--top"},
     "prescreen": {"--top"},
     "dedupe": {"--dry-run"},

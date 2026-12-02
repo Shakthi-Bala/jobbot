@@ -269,3 +269,61 @@ def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run:
         write_queue(manual)
     return {"new_ids": new_ids, "matched": matched, "manual": len(manual),
             "manual_path": path if manual else None, "closed": closed}
+
+
+def suggest_boards(conn, targets: dict, cfg: dict | None = None) -> list[dict]:
+    """Greenhouse, Lever and Ashby boards that post on the Simplify lists but are not in
+    companies.yaml, with how many open listings (and target matches) each has.
+    Polling a board gets every posting, not only the ones Simplify lists. A configured
+    company posting from a different board (`moved_from`) usually changed ATS: its old
+    entry polls an empty or stale board."""
+    cfg = cfg if cfg is not None else config()
+    companies = core.load_companies()
+    configured = {(str(c.get("ats")), str(c.get("slug")).lower()) for c in companies}
+    by_name = {discover.company_key(str(c.get("name") or "")): c for c in companies if c.get("name")}
+    tracked = {}
+    for row in conn.execute("SELECT url, company FROM jobs WHERE url IS NOT NULL"):
+        p = discover.parse_ats_url(row["url"])
+        if p:
+            tracked.setdefault((p[0], p[1].lower()), 0)
+            tracked[(p[0], p[1].lower())] += 1
+    boards: dict[tuple, dict] = {}
+    for name in (cfg or {}).get("lists", []):
+        repo = repo_for(name)
+        try:
+            listings = fetch_listings(repo)
+        except (httpx.HTTPError, ValueError) as e:
+            core.warn(f"Simplify list {repo} skipped: {e}")
+            continue
+        matches = {j["url"] for j in candidates(listings, targets, {**cfg, "max_age_days": None})}
+        for item in listings:
+            if not (isinstance(item, dict) and item.get("active") and item.get("url")):
+                continue
+            p = discover.parse_ats_url(str(item["url"]))
+            if not p or (p[0], p[1].lower()) in configured:
+                continue
+            b = boards.setdefault((p[0], p[1].lower()), {
+                "ats": p[0], "slug": p[1], "names": {}, "open": 0, "matching": 0, "latest": 0,
+                "region": discover._region(str(item["url"]))})
+            company = str(item.get("company_name") or p[1]).strip()
+            b["names"][company] = b["names"].get(company, 0) + 1
+            b["open"] += 1
+            b["matching"] += clean_url(str(item["url"])) in matches
+            b["latest"] = max(b["latest"], item.get("date_posted") or 0)
+    out = []
+    for key, b in boards.items():
+        name = max(b["names"], key=b["names"].get)
+        same = by_name.get(discover.company_key(name))
+        out.append({"name": name, "ats": b["ats"], "slug": b["slug"], "region": b["region"],
+                    "moved_from": f"{same.get('ats')}/{same.get('slug')}" if same else None,
+                    "open": b["open"], "matching": b["matching"], "tracked": tracked.get(key, 0),
+                    "latest": datetime.fromtimestamp(b["latest"], timezone.utc).date().isoformat()
+                    if b["latest"] else None})
+    return sorted(out, key=lambda b: (not b["moved_from"], -b["matching"], -b["tracked"], -b["open"],
+                                      b["name"].casefold()))
+
+
+def board_yaml(b: dict) -> str:
+    region = ", region: eu" if b["region"] == "eu" else ""
+    return f'  - {{name: {json.dumps(b["name"])}, ats: {b["ats"]}, slug: {b["slug"]}{region}}}'
+

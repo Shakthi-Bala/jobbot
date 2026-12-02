@@ -5,6 +5,7 @@
     python jobbot.py doctor                    check packages, renderers, profile, hooks, folders, deadlines
     python jobbot.py discover [--no-web] [--no-alerts] [--no-simplify]
     python jobbot.py simplify [--dry-run]      new-grad/internship postings from the SimplifyJobs lists
+    python jobbot.py boards [--top N] [--all]  ATS boards on the Simplify lists missing from companies.yaml
     python jobbot.py prescreen [--top N]        rank the unscored backlog by titles/keywords (no AI)
     python jobbot.py fit [JOB_ID ...] [--top N]  --top: only the N best pre-screened jobs
     python jobbot.py add-jd FILE --company C --title T [--location L --url U --req-id R]
@@ -117,6 +118,24 @@ def cmd_simplify(a):
     print(f"{len(r['new_ids'])} new job(s) added")
     _print_jobs(r['new_ids'])
     _pending_note()
+
+
+def cmd_boards(a):
+    from agents import simplify
+    cfg = simplify.config()
+    if not cfg:
+        raise core.JobbotError('Add a `simplify:` section with `lists:` to data/companies.yaml (see docs/configuration.md)')
+    found = simplify.suggest_boards(core.connect(), core.load_profile().get('targets', {}), cfg)
+    shown = [b for b in found if a.all or b['matching'] or b['moved_from']][:a.top]
+    for b in shown:
+        print(f"{b['name']:<32} {b['ats']:<10} {b['slug']:<24} {b['matching']:>3} matching / "
+              f"{b['open']} open on Simplify" + (f", {b['tracked']} already tracked" if b['tracked'] else "")
+              + (f"  <- MOVED? companies.yaml polls {b['moved_from']}" if b['moved_from'] else ""))
+    if shown:
+        print("\nTo poll these boards in full, add to `companies:` in data/companies.yaml:")
+        print("\n".join(simplify.board_yaml(b) for b in shown))
+    print(f"\n{len(found)} board(s) not in companies.yaml" + ("" if a.all else
+          f"; {len(found) - len(shown)} more hidden (--all, --top)"))
 
 
 def cmd_obsidian(a):
@@ -435,6 +454,9 @@ def main(argv=None):
                                                     help="count matches without fetching or saving")
     s = sub.add_parser("prescreen", help="rank the unscored backlog by titles and keywords (no AI)")
     s.set_defaults(fn=cmd_prescreen); s.add_argument("--top", type=int, default=25)
+    s = sub.add_parser("boards", help="suggest Greenhouse/Lever/Ashby boards seen on Simplify")
+    s.set_defaults(fn=cmd_boards); s.add_argument("--top", type=int, default=20)
+    s.add_argument("--all", action="store_true", help="include boards with no listing matching your targets")
     s = sub.add_parser("fit"); s.set_defaults(fn=cmd_fit); s.add_argument("job_ids", nargs="*")
     s.add_argument("--top", type=int, help="score only the N best pre-screened backlog jobs")
     s = sub.add_parser("add-jd"); s.set_defaults(fn=cmd_add_jd)

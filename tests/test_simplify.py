@@ -183,3 +183,23 @@ def test_gone_posting_closes_and_returning_listing_reopens(env, monkeypatch):
     simplify.run(conn, TARGETS, cfg={"lists": ["new_grad"]})
     row = core.get_job(conn, jid)
     assert (row["active"], row["status"]) == (1, "discovered")
+
+
+def test_suggest_boards_ranks_unconfigured_ats_boards(env, monkeypatch):
+    (core.DATA / "companies.yaml").write_text(
+        "companies:\n  - {name: Example Robotics, ats: lever, slug: example}\n"
+        "  - {name: Moved Co, ats: lever, slug: movedco}\nsimplify:\n  lists: [new_grad]\n")
+    gh = "https://boards.greenhouse.io/newco/jobs/{}"
+    monkeypatch.setattr(simplify, "fetch_listings", lambda repo: [
+        listing(),                                                         # configured board: ignored
+        listing(company_name="NewCo", url=gh.format(1)),
+        listing(company_name="NewCo", url=gh.format(2), title="Accountant"),
+        listing(company_name="NewCo", url=gh.format(3), active=False),     # closed: ignored
+        listing(company_name="Moved Co", url="https://jobs.ashbyhq.com/moved/" + "a" * 8 + "-0000-0000-0000-" + "0" * 12,
+                title="Accountant"),
+        listing(company_name="Other", url="https://acme.wd5.myworkdayjobs.com/x"),   # not an ATS board
+    ])
+    found = simplify.suggest_boards(core.connect(), TARGETS)
+    assert [(b["slug"], b["open"], b["matching"]) for b in found] == [("moved", 1, 0), ("newco", 2, 1)]
+    assert found[0]["moved_from"] == "lever/movedco" and found[1]["moved_from"] is None
+    assert simplify.board_yaml(found[1]) == '  - {name: "NewCo", ats: greenhouse, slug: newco}'

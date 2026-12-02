@@ -117,6 +117,8 @@ published professional emails and never infer affiliations or contact details.
   ```
   Listings pass your target titles, keywords and locations first. Greenhouse, Lever and Ashby links are fetched in full and enter the tracker with source `simplify`. Other links (Workday, company sites) are listed in `out/simplify/needs_description.md` with a ready `add-jd` command; jobbot does not scrape those sites. With the MCP server connected, your assistant can work through that queue for you (`postings_to_add`, then `add_job` with the description it read in its own browser; see `skills/jobbot-mode/playbooks/workday-postings.md`). `python jobbot.py simplify --dry-run` counts matches; `discover --no-simplify` skips the lists.
 
+  `python jobbot.py boards` lists Greenhouse, Lever and Ashby boards that post on the lists but are missing from `companies.yaml`, ranked by listings matching your targets, with ready YAML lines. A configured company now posting from another board is flagged `MOVED?`: its entry probably polls an abandoned board.
+
   Each run also closes tracked jobs whose listing Simplify marks closed, jobs added from Simplify that left every list (never when a list failed to download), and Simplify jobs whose Greenhouse/Lever/Ashby posting is gone. Postings on those three ATSs are rechecked live before any list-based closure, so Simplify alone never closes a live posting. Jobs you applied to keep their status and only become inactive; a closed posting that returns is reopened.
 - **Obsidian:** create the private `data/connectors.yaml`:
   ```yaml
