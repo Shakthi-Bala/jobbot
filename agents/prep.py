@@ -4,8 +4,9 @@
 
 Runs once you record an interview (`outcome JOB_ID interview`); --force prepares earlier.
 Inputs are the posting, the résumé you actually sent and your verified facts. Rules as
-code: unknown fact IDs are removed, stories and gap answers without evidence are dropped,
-and posting quotes that are not verbatim are cleared. Writes out/<job>/interview_prep.md.
+code: unknown fact IDs are removed, stories without evidence are dropped, answers and gap
+replies without evidence are flagged in the packet, and non-verbatim posting quotes are
+cleared. Writes out/<job>/interview_prep.md.
 """
 from __future__ import annotations
 
@@ -88,9 +89,10 @@ def enforce(prep: InterviewPrep, profile: dict, job, job_id: str) -> InterviewPr
 def write(conn, job, prep: InterviewPrep) -> Path:
     d = core.job_dir(job["id"], conn)
     (d / "interview_prep.json").write_text(core.dumps(prep.model_dump()))
-    cite = lambda ids: f" [{', '.join(ids)}]" if ids else ""
+    cite = lambda ids: f" [{', '.join(ids)}]" if ids else " *(no cited evidence: check before you say it)*"
     lines = [f"# Interview prep: {job['title']} at {job['company']}", "", prep.summary, "",
-             "Every claim about you cites a fact from your profile; check each one before you say it.", "",
+             "Claims about you cite profile facts in [brackets]; anything marked as uncited has no "
+             "evidence on file. Check each one before you say it.", "",
              "## Likely questions", ""]
     for i, q in enumerate(prep.likely_questions, 1):
         lines.append(f"### {i}. {q.question}{cite(q.fact_ids)}")
