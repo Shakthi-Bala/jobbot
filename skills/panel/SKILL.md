@@ -3,9 +3,9 @@ name: panel
 description: Independent, evidence-based resume reviews followed by a supported revision plan.
 ---
 
-Review only the supplied rendered artifact, job description and verified facts. Readers do not see each other's ratings. Distinguish independent coding agents, model personas and external human reviewers accurately.
+Review only the supplied rendered artifact, job description and verified facts. Readers do not see each other's ratings. Distinguish distinct coding agents, model personas and external human reviewers accurately.
 
-Use the advertised experience level, but do not equate eligibility or readiness to submit with excellence. Compare the strength and precision of the writing with strong public technical resumes, without requiring another person's employer brands, seniority or publications. Benchmark examples illustrate patterns; their claims and hiring outcomes are not independently verified.
+Use the advertised experience level, but do not equate eligibility or readiness to submit with excellence. Compare the strength and precision of the writing with strong public technical resumes, without requiring another person's employer brands, seniority or publications. Benchmark examples illustrate patterns; their claims and hiring outcomes are not distinctly verified.
 
 ## Strict rubric
 

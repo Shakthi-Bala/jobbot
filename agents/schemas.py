@@ -216,7 +216,7 @@ class GapReport(BaseModel):
 class ScreenDecision(BaseModel):
     """Automated screening system: does a human ever see this resume?"""
     decision: Literal["pass_to_human", "reject"]
-    score: int = Field(description="0-100 screening score")
+    score: int = Field(ge=0, le=100, description="0-100 screening score")
     knockout_failures: list[str] = Field(description="Hard requirements the resume visibly fails")
     missing_keywords: list[str]
     parsing_problems: list[str]
@@ -226,7 +226,7 @@ class ScreenDecision(BaseModel):
 class InterviewDecision(BaseModel):
     """Hiring manager: does this candidate get an interview?"""
     decision: Literal["interview", "maybe", "no"]
-    confidence: int = Field(description="0-100")
+    confidence: int = Field(ge=0, le=100, description="0-100")
     reasons_for: list[str]
     reasons_against: list[str]
     what_would_change_my_mind: list[str]
@@ -259,7 +259,7 @@ class ResumeRubric(BaseModel):
 class PersonaReview(BaseModel):
     """One reader's honest reaction to the resume and cover letter alone."""
     verdict: Literal["advance", "maybe", "pass"]
-    score: float = Field(description="1-10; decimals permitted, judged against the advertised role")
+    score: float = Field(ge=1, le=10, description="1-10; decimals permitted, judged against the advertised role")
     first_impression: str = Field(description="What registered in the first 10 seconds")
     strongest: str
     weakest: str
@@ -273,6 +273,17 @@ class Revision(BaseModel):
     instruction: str = Field(description="A precise edit the writer can make with existing facts")
     fact_ids: list[str]
     raised_by: list[str]
+
+
+class PanelCritique(BaseModel):
+    """Multiple editorial perspectives from one call, not independent reviews."""
+    ats_gate: ScreenDecision
+    hiring_manager: InterviewDecision
+    team_lead: PersonaReview
+    competing_applicant: PersonaReview
+    ceo: PersonaReview
+    senior_engineer: PersonaReview
+    recruiter: PersonaReview
 
 
 class RevisionPlan(BaseModel):

@@ -31,7 +31,7 @@ def test_protocol_handshake_and_tool_list(env):
 
 def test_irreversible_commands_and_odd_arguments_are_refused(env):
     for command, args in (("mark-applied", ["abc123"]), ("outcome", []), ("approve", []), ("sheet", []),
-                          ("packet", ["abc123", "--rm"]), ("packet", ["../../etc"]), ("ingest", ["file:///x"])):
+                          ("packet", ["abc123", "--skip-review"]), ("packet", ["abc123", "--rm"]), ("packet", ["../../etc"]), ("ingest", ["file:///x"])):
         error, text = call("run", command=command, args=args)
         assert error and "not" in text
 

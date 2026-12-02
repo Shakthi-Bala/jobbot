@@ -50,13 +50,13 @@ def _plan(revisions=1, bulletproof=False):
                                     "raised_by": ["ceo", "recruiter"]}] * revisions)
 
 
-def test_panel_stops_when_everyone_says_yes():
+def test_panel_target_depends_on_lowest_score_not_model_verdicts():
     kw = {"score": 92, "max_score": 95}
     assert panel.summarize(_reviews(), _plan(), kw, 1)["done"]
-    assert not panel.summarize(_reviews(hm="maybe"), _plan(), kw, 1)["done"]
+    assert panel.summarize(_reviews(hm="maybe"), _plan(), kw, 1)["done"]
     assert not panel.summarize(_reviews(score=6), _plan(), kw, 1)["done"]
-    assert not panel.summarize(_reviews(hm="no"), _plan(bulletproof=True), kw, 1)["done"]
-    assert not panel.summarize(_reviews(hm="no"), _plan(revisions=0), kw, 1)["done"]
+    assert panel.summarize(_reviews(hm="no"), _plan(bulletproof=True), kw, 1)["done"]
+    assert panel.summarize(_reviews(hm="no"), _plan(revisions=0), kw, 1)["done"]
 
 
 def test_panel_history_and_markdown(tmp_path):
@@ -125,8 +125,8 @@ def test_requested_score_cannot_be_waived_by_editor_or_average():
     result = panel.summarize(reviews, _plan(bulletproof=True), kw, 1, min_score=9)
     assert result['reader_avg'] > 9 and result['reader_min'] == 8
     assert not result['done']
-    assert not panel.summarize(_reviews(hm='no', score=9), _plan(bulletproof=True), kw, 1, min_score=9)['done']
-    assert not panel.summarize(_reviews(gate='reject', score=9), _plan(revisions=0), kw, 1, min_score=9)['done']
+    assert panel.summarize(_reviews(hm='no', score=9), _plan(bulletproof=True), kw, 1, min_score=9)['done']
+    assert panel.summarize(_reviews(gate='reject', score=9), _plan(revisions=0), kw, 1, min_score=9)['done']
     assert panel.summarize(_reviews(score=9), _plan(), kw, 1, min_score=9)['done']
     reviews = _reviews(score=9)
     del reviews['recruiter']
@@ -193,17 +193,15 @@ def test_editor_inventory_excludes_private_administration():
 
 
 def test_panel_receives_job_and_editor_fact_text_and_declares_text_only(packet, monkeypatch):
+    from agents.schemas import PanelCritique
     prompts = []
     reviews = _reviews()
     def answer(role, system, user, schema, **kwargs):
         prompts.append((schema, user))
         if schema is RevisionPlan:
             return _plan(bulletproof=True)
-        if schema is ScreenDecision:
-            return reviews['ats_gate']
-        if schema is InterviewDecision:
-            return reviews['hiring_manager']
-        return reviews['recruiter']
+        assert schema is PanelCritique
+        return PanelCritique(**reviews)
     monkeypatch.setattr(core, 'llm_json', answer)
     jid = json.loads((packet / 'meta.json').read_text())['job_id']
     result = panel.run(core.connect(), jid, packet, 1)
@@ -212,6 +210,7 @@ def test_panel_receives_job_and_editor_fact_text_and_declares_text_only(packet, 
     editor_prompt = next(user for schema, user in prompts if schema is RevisionPlan)
     assert core.load_profile()['facts'][0]['text'] in editor_prompt
     assert result['review_inputs']['page_images'] is False
+    assert len(prompts) == 2 and result['advisory']
 
 
 def test_writer_keyword_guidance_does_not_override_editorial_selection(job, monkeypatch):

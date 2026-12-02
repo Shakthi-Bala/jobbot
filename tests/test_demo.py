@@ -18,15 +18,15 @@ def test_offline_demo_runs_real_cli_and_keeps_candidate_data_untouched(env, monk
     assert checks and all(not findings for findings in checks.values())
     assert (packet / 'resume.pdf').read_bytes().startswith(b'%PDF')
     rounds = json.loads((packet / 'panel.json').read_text())
-    assert len(rounds) == 2
-    assert rounds[0]['revisions'] and not rounds[1]['revisions']
+    assert len(rounds) == 1
+    assert rounds[0]['revisions'] and rounds[0]['advisory']
     panel = rounds[-1]
     assert len(panel['reviews']) == 7
     assert 'DEMO FIXTURE' in panel['reviews']['ats_gate']['reason']
     workspace = Path(result['workspace'])
     recording = json.loads((workspace / 'demo-recording.json').read_text())
     revision = recording['revision']
-    assert revision['rounds'] == [1, 2]
+    assert revision['rounds'] == [1]
     assert revision['before_sha256'] != revision['after_sha256']
     assert revision['critique']['quote'] == revision['before']['text']
     assert 'Implemented an Open3D' in revision['after']['text']
@@ -36,7 +36,6 @@ def test_offline_demo_runs_real_cli_and_keeps_candidate_data_untouched(env, monk
         scores = [row['reviews'][reader]['score'] for reader in ('team_lead', 'competing_applicant',
                    'ceo', 'senior_engineer', 'recruiter')]
         assert len(set(scores)) > 1 and min(scores) >= 6.8 and max(scores) <= 7.6
-    assert rounds[1]['reviews']['senior_engineer']['score'] > rounds[0]['reviews']['senior_engineer']['score']
     # Invalid rendered evidence must still fail with Python's assertions disabled.
     code = '''
 import json, sys

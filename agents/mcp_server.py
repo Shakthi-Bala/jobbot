@@ -34,7 +34,7 @@ COMMANDS = {
     "prescreen": {"--top"},
     "dedupe": {"--dry-run"},
     "doctor": set(),
-    "packet": {"--skip-review", "--offline", "--force"},
+    "packet": {"--offline", "--force"},
     "checks": {"--offline", "--outreach"},
     "outreach": set(),
     "prep": {"--force"},

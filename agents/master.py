@@ -108,23 +108,24 @@ def content_for(master: dict, profile: dict, family: str | None) -> dict:
 def render(family: str | None = None) -> dict:
     import sys
     sys.path.insert(0, str(core.ROOT))
-    from checks import banned_phrases, fact_ids, length_limits, numbers_match, ats_parse, pending_results
+    from checks import banned_phrases, fact_ids, length_limits, numbers_match, ats_parse, pending_results, disclosure
 
     master, profile = load(), core.load_profile()
     if not master:
         raise core.JobbotError("No data/master_resume.yaml yet. Run: python jobbot.py master --draft")
+    content = content_for(master, profile, family)
     label = master["families"][family]["label"] if family else "Full master CV"
     job = {"id": f"Master_Resume_{family or 'full'}", "company": "(master)", "title": label,
            "req_id": None, "url": None, "location": ""}
     pages = 1 if family else 2
-    d = tailor.write_packet(job, content_for(master, profile, family), profile, version=1,
+    d = tailor.write_packet(job, content, profile, version=1,
                             pages=pages, pages_reason="family one-pager" if family else "full master CV")
     for name in ("answers.md", "answers.tagged.md", "changes.diff", "rationale.md"):
         (d / name).unlink(missing_ok=True)
     tailor.render(d)
     checks = {"fact_ids": fact_ids.check, "numbers_match": numbers_match.check,
               "banned_phrases": banned_phrases.check, "ats_parse": ats_parse.check,
-              "pending_results": pending_results.check}
+              "pending_results": pending_results.check, "disclosure": disclosure.check}
     if family:  # the full master is allowed to run long
         checks["length_limits"] = length_limits.check
     results = {name: fn(d) for name, fn in checks.items()}

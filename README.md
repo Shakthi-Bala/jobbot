@@ -1,6 +1,6 @@
 # jobbot
 
-**Find robotics and ML roles ranked by pay. Build fact-checked applications with a seven-reader review panel. Never auto-apply.**
+**Find robotics and ML roles ranked by pay. Build evidence-cited application drafts with automated checks and advisory review. Never auto-apply.**
 
 [![Tests](https://github.com/Shakthi-Bala/jobbot/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Shakthi-Bala/jobbot/actions/workflows/tests.yml)
 [![Release](https://img.shields.io/github/v/release/Shakthi-Bala/jobbot)](https://github.com/Shakthi-Bala/jobbot/releases)
@@ -22,7 +22,7 @@ jobbot is a Python toolkit for finding relevant roles, assessing fit, drafting t
 | Fit assessment | A no-AI pre-screen to rank the backlog, then strengths, gaps, quoted restrictions, and unresolved eligibility questions. |
 | Application writing | A tailored résumé, a cover letter when requested or configured, and draft application answers. |
 | Evidence checks | Fact references, metric consistency, required content, PDF extraction, page limits, and layout checks. |
-| Review panel | Seven reader personas, an editor, saved findings, and a bounded revision loop. |
+| Review panel | One multi-perspective critique, one editor, and at most one advisory revision. |
 | Application tracking | A SQLite tracker, Streamlit dashboard, spreadsheet export, optional Obsidian notes, outcome rates, interview prep, and follow-up reminders. |
 
 Approved bullet wording can be reused across applications. A gap coach identifies missing requirements and suggests work that could supply the evidence.
@@ -40,7 +40,7 @@ python jobbot.py demo
 
 For exact, hash-checked versions (what CI tests on Python 3.10), install `requirements.lock` instead: `python -m pip install --require-hashes -r requirements.lock`.
 
-The offline demo runs the real import, packet, PDF-rendering, checks, and panel-report commands using the [example posting](data/evals/example-perception/posting.txt) and fictional profile. It supplies recorded JSON answers instead of calling a model. A fixture reviewer flags a vague contribution, the writer revises it using the same evidence, and the panel records both rounds. No API key, browser login, job-board request, or application submission is needed.
+The offline demo runs the real import, packet, PDF-rendering, checks, and panel-report commands using the [example posting](data/evals/example-perception/posting.txt) and fictional profile. It supplies recorded JSON answers instead of calling a model. A fixture reviewer flags a vague contribution, the writer revises it using the same evidence, and the report records the pre-revision draft. No API key, browser login, job-board request, or application submission is needed.
 
 Open the résumé, cover letter, `checks.json`, and `panel.md` in the packet directory printed at the end. Each run gets a fresh directory under `out/demo/`; `out/demo/latest.json` records the latest paths. Scores in this demo are fixtures, not assessments of an applicant. Your existing profile and tracker are untouched.
 
@@ -116,7 +116,7 @@ An excerpt from the generated check results:
 }
 ```
 
-Empty lists mean those checks found no failures. They do not establish semantic truth or hiring success. The demo's panel report includes a `maybe` hiring-manager verdict and 7.2/10 fixture reader scores, illustrating how evidence gaps remain visible.
+Empty lists mean those checks found no failures. They do not establish semantic truth or hiring success. The historical example report includes a `maybe` hiring-manager verdict and 7.2/10 fixture reader scores, illustrating how evidence gaps remain visible.
 
 ## Workflow
 
@@ -190,11 +190,9 @@ python jobbot.py prep JOB_ID          # interview prep from the posting and the 
 
 ## Review panel
 
-Seven reader personas assess the packet: ATS gate, hiring manager, team lead, competing applicant, CEO, senior engineer, and recruiter. An editor combines their findings into a revision plan. The pipeline permits up to three panel rounds and stops when unresolved issues require new evidence.
+One model call critiques the draft from several perspectives; a second call turns that feedback into an editing plan. These are not independent reviewers. The panel can suggest one revision, and its report identifies the draft it assessed. Neither a low score nor a simulated rejection blocks a packet. The deterministic checks and accuracy review still run on any revised draft.
 
-Scoring considers ownership and engineering depth, impact and validation, role focus, and communication. An optional `panel_min_score` requires every reader to meet the threshold, alongside a passing screening verdict and an interview verdict from the hiring-manager persona.
-
-By default, approval requires all five general readers, an average of at least 8/10, a passing ATS verdict, and an interview verdict. An empty editor plan or `bulletproof` flag cannot override those gates.
+The advisory target uses the **lowest** perspective score on a 1–10 scale (`panel_min_score`, default 8). Manual accuracy review is labeled `self`: the same assistant can write, edit, and review. Always review the rendered PDF before applying.
 
 **Scores are AI editorial assessments.** They are not employer ATS results or interview probabilities. The built-in panel reads extracted PDF text; visual inspection of the rendered page remains a separate step. See the [review workflow and scoring rubric](docs/resume-review-loop.md).
 

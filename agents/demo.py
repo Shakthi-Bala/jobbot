@@ -19,8 +19,8 @@ SOURCE = Path(__file__).resolve().parents[1]
 def _record_revision(packet: Path, before_pdf: Path, revision: dict) -> dict:
     """Validate rendered evidence even when Python optimization is enabled."""
     rounds = json.loads((packet / 'panel.json').read_text())
-    if not (len(rounds) == 2 and rounds[0]['revisions'] and not rounds[1]['revisions']):
-        raise core.JobbotError('Demo must record two panel rounds with a supported revision')
+    if not (len(rounds) == 1 and rounds[0]['revisions']):
+        raise core.JobbotError('Demo must record one advisory critique with a supported revision')
     final = json.loads((packet / 'resume.json').read_text())
     if revision['after']['text'] not in final['projects'][0]['bullets']:
         raise core.JobbotError('Demo revised bullet is missing from the final resume')
@@ -66,8 +66,8 @@ def run() -> dict:
     events = []
     revision_recording = None
 
-    def fixture_answer(name, task):
-        value = copy.deepcopy(fixtures[name])
+    def fixture_answer(name):
+        value = copy.deepcopy(fixtures.get(name))
         states = list((root / 'out').glob('*/packet_state.json'))
         state = json.loads(states[0].read_text()) if states else {}
         round_no = state.get('panel_round', 0)
@@ -76,24 +76,15 @@ def run() -> dict:
             if entry is None or not entry['bullets'] or entry['bullets'][0] != revision['after']:
                 raise core.JobbotError('Demo revision fixture does not match its source bullet')
             entry['bullets'][0] = revision['before']
-        elif name == 'PersonaReview':
-            from .panel import READERS
-            reader = next((key for key, file in READERS.items()
-                           if '# Your role\n\n' + (SOURCE / 'skills/panel/personas' / file).read_text()
-                           in task.read_text()), None)
-            if reader is None or round_no not in (1, 2):
-                raise core.JobbotError('Demo fixture has an unknown reader or panel round')
-            value['score'] = revision['reader_scores'][reader][round_no - 1]
-            if round_no == 1:
-                value['lines_that_hurt'] = [revision['critique']]
-                value['edits'] = [{'edit': revision['instruction'], 'uses_existing_evidence': True,
-                                   'fact_ids': revision['after']['fact_ids']}]
-            elif reader == 'senior_engineer':
-                value['first_impression'] = (
-                    'DEMO FIXTURE: the revised bullet names the owned component and tool; '
-                    'validation remains synthetic.')
+        elif name == 'PanelCritique':
+            value = {'ats_gate': fixtures['ScreenDecision'], 'hiring_manager': fixtures['InterviewDecision']}
+            for reader, scores in revision['reader_scores'].items():
+                value[reader] = fixtures['PersonaReview'] | {
+                    'score': scores[0], 'lines_that_hurt': [revision['critique']],
+                    'edits': [{'edit': revision['instruction'], 'uses_existing_evidence': True,
+                               'fact_ids': revision['after']['fact_ids']}]}
         elif name == 'RevisionPlan' and round_no == 1:
-            value.update(revisions=[{'instruction': revision['instruction'],
+            value.update(bulletproof=False, revisions=[{'instruction': revision['instruction'],
                                      'fact_ids': revision['after']['fact_ids'],
                                      'raised_by': ['senior_engineer']}], needs_new_evidence=[])
         return getattr(schemas, name).model_validate(value)
@@ -128,9 +119,9 @@ def run() -> dict:
                     continue
                 match = re.search(r' -> (\w+)', task.read_text().splitlines()[0])
                 name = match[1] if match else ''
-                if name not in fixtures:
+                if name not in fixtures and name != 'PanelCritique':
                     raise core.JobbotError(f'Demo has no fixture for {name}')
-                value = fixture_answer(name, task)
+                value = fixture_answer(name)
                 answer.write_text(core.dumps(value.model_dump()))
                 answered += 1
             if not answered:
