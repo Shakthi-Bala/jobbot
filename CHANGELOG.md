@@ -11,6 +11,8 @@ Personal files now live outside the checkout, plus new sources, cheaper scoring 
 
 **Upgrading from 1.0.0:** run `python jobbot.py migrate-private` once to move your profile, tracker and packets to `~/jobbot-data` (never overwrites), then `python jobbot.py privacy --install-hook` and `python jobbot.py doctor`. Existing trackers gain their new columns automatically.
 
+- The pre-push privacy hook no longer rescans already-published history when you push a new branch or tag: it now receives the remote name and skips commits that remote already has (per its remote-tracking refs); with no configured remote name it still scans everything. `doctor` warns about a pre-push hook installed before this change; re-run `privacy --install-hook`.
+
 - The pre-screen no longer crashes on malformed data: a non-object `parsed_json` or a non-numeric `max_years_experience` / `min_years_experience` (e.g. `"three"`, `"5+"`) is ignored, and if ranking still fails, `fit --top N` warns and scores the top N by pay instead.
 - Interview prep packets flag likely-question answers and gap replies that cite no profile fact (*no cited evidence: check before you say it*) instead of presenting them as if backed by evidence.
 - Scheduled runs load the private `.env` (`EnvironmentFile=`), `schedule --install` refuses API mode without `ANTHROPIC_API_KEY` there, a run where every fit call fails exits 2, and unit files handle checkout paths with spaces or apostrophes.

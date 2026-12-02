@@ -34,7 +34,7 @@ __HOME____PYTHON__ jobbot.py privacy __MODE__ || {
   exit 1
 }
 """
-HOOKS = {'pre-push': ('--push', 'push'), 'pre-commit': ('--staged', 'commit')}
+HOOKS = {'pre-push': ('--push --remote "$1"', 'push'), 'pre-commit': ('--staged', 'commit')}
 ASSET_MANIFEST = 'docs/assets/public-assets.json'
 PRIVATE_PATHS = ('.env', 'models.yaml', 'data/companies.old.yaml', 'data/profile.yaml', 'data/answers_bank.yaml', 'data/credentials.json',
                  'data/token.json', 'data/tracker.db', 'data/master_resume.yaml',
@@ -303,10 +303,24 @@ def scan_staged(root: Path | None = None) -> list[str]:
     return problems
 
 
-def scan_push(updates: str, root: Path | None = None) -> list[str]:
-    """Inspect committed blobs in every outgoing commit, independent of worktree."""
+def _known_remote(root: Path, name: str | None) -> str | None:
+    """`name` if it is a configured remote (not a URL or glob), else None."""
+    if not name or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]*', name):
+        return None
+    try:
+        return name if _git(root, 'config', '--get', f'remote.{name}.url').strip() else None
+    except core.JobbotError:
+        return None
+
+
+def scan_push(updates: str, root: Path | None = None, remote_name: str | None = None) -> list[str]:
+    """Inspect committed blobs in every outgoing commit, independent of worktree.
+
+    A new ref (new branch or tag) skips commits the destination remote already has,
+    per its remote-tracking refs; without a configured remote name, all are scanned."""
     root = root or core.ROOT
     ids = profile_ids(root)
+    remote_name = _known_remote(root, remote_name)
     commits = set()
     for line in updates.splitlines():
         fields = line.split()
@@ -325,6 +339,8 @@ def scan_push(updates: str, root: Path | None = None) -> list[str]:
                 pass  # unknown remote ancestor: conservatively scan all local commits
             else:
                 args += ['--not', remote]
+        elif remote_name:
+            args += ['--not', f'--remotes={remote_name}']  # already published there
         commits.update(_git(root, *args).splitlines())
     seen, problems = set(), _require_ids(ids) if commits else []
     repository, secrets = public_repository(root), configured_secrets()
