@@ -2,9 +2,12 @@
 """jobbot command line. Every command stops before anything irreversible.
 
     python jobbot.py init                      create the tracker DB, copy example data
+    python jobbot.py doctor                    check packages, renderers, profile, hooks, folders, deadlines
     python jobbot.py discover [--no-web] [--no-alerts] [--no-simplify]
     python jobbot.py simplify [--dry-run]      new-grad/internship postings from the SimplifyJobs lists
-    python jobbot.py fit [JOB_ID ...]
+    python jobbot.py boards [--top N] [--all]  ATS boards on the Simplify lists missing from companies.yaml
+    python jobbot.py prescreen [--top N]        rank the unscored backlog by titles/keywords (no AI)
+    python jobbot.py fit [JOB_ID ...] [--top N]  --top: only the N best pre-screened jobs
     python jobbot.py add-jd FILE --company C --title T [--location L --url U --req-id R]
     python jobbot.py packet JOB_ID [--skip-review] [--offline] [--force]
     python jobbot.py approve JOB_ID            keep this packet's bullet wording for later jobs
@@ -18,11 +21,14 @@
     python jobbot.py weekly
     python jobbot.py eval run LABEL | eval compare LABEL_A LABEL_B
     python jobbot.py gaps [JOB_ID ...] [--top N] [--summary]   what you're missing, highest pay first
+    python jobbot.py dedupe [--dry-run]        merge the same role found by several sources
     python jobbot.py ingest URL [URL ...]       add postings by ATS URL (manual-mode web search)
     python jobbot.py tasks [--check]           manual mode: pending assistant tasks
+    python jobbot.py schedule [--install [--time HH:MM] [--args A] | --remove]   daily systemd user timer
     python jobbot.py mcp | mcp-config          MCP server for Claude Desktop / Claude Code
     python jobbot.py obsidian [--dry-run]      one Obsidian note per job + a dashboard note
-    python jobbot.py master [--draft] [--family F]   master resume; F = perception|rl|robotics_swe|ml
+    python jobbot.py master [--draft] [--family F | --for JOB_ID]   master resume; F = perception|rl|robotics_swe|ml
+    python jobbot.py version JOB_ID [F|auto] | version --all   resume version per job (auto, or your override)
     python jobbot.py sheet                     refresh data/applications.xlsx (keeps your Applied?/Notes)
     python jobbot.py privacy [--install-hook]  refuse to commit/push if tracked files contain your personal details
     python jobbot.py migrate-private [--dry-run]   move personal files out of this checkout
@@ -65,6 +71,17 @@ def cmd_init(_):
     print(f"tracker ready at {core.display(core.DB_PATH)}")
 
 
+def cmd_doctor(_):
+    from agents import doctor
+    results = doctor.run()
+    for level, area, message in results:
+        print(f"{level:<4} {area:<9} {message}")
+    fails = sum(r[0] == doctor.FAIL for r in results)
+    warns = sum(r[0] == doctor.WARN for r in results)
+    print(f"\n{fails} problem(s), {warns} warning(s)" if fails or warns else "\neverything looks good")
+    sys.exit(1 if fails else 0)
+
+
 def cmd_migrate_private(a):
     from agents import migrate
     r = migrate.run(dry_run=a.dry_run)
@@ -92,6 +109,9 @@ def cmd_simplify(a):
     profile = core.load_profile()
     r = simplify.run(core.connect(), profile.get('targets', {}), core.min_salary(profile), cfg, a.dry_run)
     print(f"{r['matched']} new listing(s) match your targets; {r['manual']} need a pasted description")
+    if r.get('closed'):
+        print(f"{len(r['closed'])} tracked job(s) {'would be' if a.dry_run else ''} closed: "
+              "the listing closed or the posting is gone".replace("  ", " "))
     if a.dry_run:
         return
     if r['manual_path']:
@@ -101,11 +121,50 @@ def cmd_simplify(a):
     _pending_note()
 
 
+def cmd_boards(a):
+    from agents import simplify
+    cfg = simplify.config()
+    if not cfg:
+        raise core.JobbotError('Add a `simplify:` section with `lists:` to data/companies.yaml (see docs/configuration.md)')
+    found = simplify.suggest_boards(core.connect(), core.load_profile().get('targets', {}), cfg)
+    shown = [b for b in found if a.all or b['matching'] or b['moved_from']][:a.top]
+    for b in shown:
+        print(f"{b['name']:<32} {b['ats']:<10} {b['slug']:<24} {b['matching']:>3} matching / "
+              f"{b['open']} open on Simplify" + (f", {b['tracked']} already tracked" if b['tracked'] else "")
+              + (f"  <- MOVED? companies.yaml polls {b['moved_from']}" if b['moved_from'] else ""))
+    if shown:
+        print("\nTo poll these boards in full, add to `companies:` in data/companies.yaml:")
+        print("\n".join(simplify.board_yaml(b) for b in shown))
+    print(f"\n{len(found)} board(s) not in companies.yaml" + ("" if a.all else
+          f"; {len(found) - len(shown)} more hidden (--all, --top)"))
+
+
 def cmd_obsidian(a):
     from agents import obsidian
     r = obsidian.sync(dry_run=a.dry_run)
     verb = "would write" if a.dry_run else "wrote"
     print(f"{r['notes']} job note(s) in {r['folder']}; {verb} {r['written']} ({r['created']} new)")
+
+
+def cmd_schedule(a):
+    from agents import schedule
+    if a.install and a.remove:
+        raise core.JobbotError("use --install or --remove, not both")
+    if a.remove:
+        removed = schedule.remove()
+        print("\n".join(f"removed {p}" for p in removed) or "no jobbot timer installed")
+        return
+    if a.install:
+        for p in schedule.install(a.time, a.args):
+            print(f"wrote {p}")
+        print(f"enabled: runs daily at {a.time}. Status: systemctl --user list-timers {schedule.NAME}.timer")
+        print(f"logs: journalctl --user -u {schedule.NAME}")
+        print("To run while you are logged out: loginctl enable-linger $USER")
+        return
+    for name, text in schedule.units(a.time, a.args).items():
+        print(f"# {schedule.unit_dir() / name}\n{text}")
+    print("install with: python jobbot.py schedule --install"
+          + (f" --time {a.time}" if a.time != "08:00" else ""))
 
 
 def cmd_mcp(_):
@@ -132,9 +191,20 @@ def cmd_gmail_auth(_):
     print('Gmail authorization saved; discovery can now read existing job alerts')
 
 
+def cmd_prescreen(a):
+    from agents import prescreen
+    ranked = prescreen.rank()
+    for r in ranked[:a.top]:
+        print(f"{r['job_id']}  {r['score']:>3}  {core.pay_band(r['comp_max']):<15} "
+              f"{r['title']}, {r['company']}  ({'; '.join(r['reasons']) or 'no target match'})")
+    print(f"{len(ranked)} unscored job(s); score the best with: python jobbot.py fit --top N")
+
+
 def cmd_fit(a):
     from agents import fit
-    for r in fit.run(a.job_ids or None):
+    if a.job_ids and a.top is not None:
+        raise core.JobbotError("use either JOB_IDs or --top, not both")
+    for r in fit.run(a.job_ids or None, top=a.top):
         extra = f" blocked by: {'; '.join(r['blockers'])}" if r["blockers"] else ""
         print(f"{r['job_id']}  {r['pay']:<15} {r['score']:>3}  {r['decision']}{extra}")
     _pending_note()
@@ -269,6 +339,17 @@ def cmd_gaps(a):
     _pending_note()
 
 
+def cmd_dedupe(a):
+    from agents import dedupe
+    r = dedupe.run(dry_run=a.dry_run)
+    for m in r["merged"]:
+        print(f"{'would merge' if a.dry_run else 'merged'} ({m['strength']}) {m['label']}: "
+              f"{', '.join(m['ids'])} [{', '.join(m['sources'])}]" + (f" -> {m['kept']}" if m.get("kept") else ""))
+    for m in r["skipped"]:
+        print(f"left alone {m['label']}: {', '.join(m['ids'])} ({m['reason']})")
+    print(f"{len(r['merged'])} group(s) {'to merge' if a.dry_run else 'merged'}, {len(r['skipped'])} left for you")
+
+
 def cmd_ingest(a):
     from agents import discover
     profile = core.load_profile()
@@ -283,6 +364,11 @@ def cmd_master(a):
     from agents import master
     if a.draft:
         print(f"wrote {core.display(master.draft())}")
+    if a.for_job:
+        from agents import versions
+        conn = core.connect()
+        a.family = versions.assign(conn, a.for_job)
+        print(f"{a.for_job}: {versions.LABELS.get(a.family, a.family)} version")
     families = list(master.FAMILIES) if a.family == "all" else [a.family]
     for fam in families:
         r = master.render(None if fam == "full" else fam)
@@ -290,6 +376,29 @@ def cmd_master(a):
         print(f"{r['dir'].name}/resume.pdf  " + ("all checks pass" if not bad else f"{len(bad)} problem(s)"))
         for b in bad:
             print("   -", b)
+
+
+def cmd_version(a):
+    from agents import versions
+    conn = core.connect()
+    if a.all:
+        print(f"assigned a version to {versions.fill_missing(conn)} job(s)")
+        return
+    if not a.job_id:
+        raise core.JobbotError("give a JOB_ID, or --all")
+    if a.family:
+        versions.override(conn, a.job_id, a.family)
+    job = core.get_job(conn, a.job_id)
+    if not job["resume_family"]:
+        versions.assign(conn, a.job_id)
+        job = core.get_job(conn, a.job_id)
+    c = versions.classify(job["title"], job["raw_text"] or "")
+    print(f"{a.job_id}: {versions.LABELS.get(job['resume_family'], job['resume_family'])} "
+          f"({job['resume_family_source']})")
+    print("  keyword scores: " + ", ".join(f"{f} {c['scores'][f]}" for f in versions.FAMILIES)
+          + (f"; strongest: {', '.join(c['reasons'])}" if c['reasons'] else ""))
+    if job["resume_family_source"] != "manual":
+        print(f"  override: python jobbot.py version {a.job_id} " + "|".join(versions.FAMILIES))
 
 
 def cmd_sheet(_):
@@ -363,6 +472,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("init").set_defaults(fn=cmd_init)
+    sub.add_parser("doctor", help="check the setup; read-only").set_defaults(fn=cmd_doctor)
     sub.add_parser('demo', help='run an isolated offline example with recorded fixture answers').set_defaults(fn=cmd_demo)
     sub.add_parser('gmail-auth', help='authorize Gmail interactively before scheduled discovery').set_defaults(fn=cmd_gmail_auth)
     s = sub.add_parser("discover"); s.set_defaults(fn=cmd_discover)
@@ -371,7 +481,13 @@ def main(argv=None):
     s = sub.add_parser("simplify", help="new-grad/internship postings from the SimplifyJobs GitHub lists")
     s.set_defaults(fn=cmd_simplify); s.add_argument("--dry-run", action="store_true",
                                                     help="count matches without fetching or saving")
+    s = sub.add_parser("prescreen", help="rank the unscored backlog by titles and keywords (no AI)")
+    s.set_defaults(fn=cmd_prescreen); s.add_argument("--top", type=int, default=25)
+    s = sub.add_parser("boards", help="suggest Greenhouse/Lever/Ashby boards seen on Simplify")
+    s.set_defaults(fn=cmd_boards); s.add_argument("--top", type=int, default=20)
+    s.add_argument("--all", action="store_true", help="include boards with no listing matching your targets")
     s = sub.add_parser("fit"); s.set_defaults(fn=cmd_fit); s.add_argument("job_ids", nargs="*")
+    s.add_argument("--top", type=int, help="score only the N best pre-screened backlog jobs")
     s = sub.add_parser("add-jd"); s.set_defaults(fn=cmd_add_jd)
     s.add_argument("file", help="text file with the job description, or - for stdin")
     s.add_argument("--company", required=True); s.add_argument("--title", required=True)
@@ -400,12 +516,19 @@ def main(argv=None):
     s.add_argument("action", choices=["run", "compare"]); s.add_argument("labels", nargs="+")
     s = sub.add_parser("gaps"); s.set_defaults(fn=cmd_gaps); s.add_argument("job_ids", nargs="*")
     s.add_argument("--top", type=int, default=10); s.add_argument("--summary", action="store_true")
+    s = sub.add_parser("dedupe", help="merge duplicate jobs found by more than one source")
+    s.set_defaults(fn=cmd_dedupe); s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("ingest"); s.set_defaults(fn=cmd_ingest); s.add_argument("urls", nargs="+")
     sub.add_parser("sheet").set_defaults(fn=cmd_sheet)
     s = sub.add_parser("master"); s.set_defaults(fn=cmd_master)
     s.add_argument("--draft", action="store_true", help="(re)write data/master_resume.yaml")
     s.add_argument("--family", default="full",
                    choices=["full", "all", "perception", "rl", "robotics_swe", "ml"])
+    s.add_argument("--for", dest="for_job", metavar="JOB_ID", help="the version chosen for this job")
+    s = sub.add_parser("version", help="resume version per job: perception | rl | robotics_swe | ml")
+    s.set_defaults(fn=cmd_version); s.add_argument("job_id", nargs="?")
+    s.add_argument("family", nargs="?", help="override, or auto to drop the override")
+    s.add_argument("--all", action="store_true", help="assign versions to jobs that have none")
     s = sub.add_parser("privacy"); s.set_defaults(fn=cmd_privacy)
     s.add_argument("--install-hook", action="store_true", help="scan before every git commit and push")
     s.add_argument('--push', action='store_true', help='scan outgoing commits from pre-push stdin')
@@ -414,6 +537,10 @@ def main(argv=None):
     s.set_defaults(fn=cmd_migrate_private); s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser("obsidian", help="write one Obsidian note per job (data/connectors.yaml)")
     s.set_defaults(fn=cmd_obsidian); s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("schedule", help="daily run_daily.py via a systemd user timer")
+    s.set_defaults(fn=cmd_schedule); s.add_argument("--install", action="store_true")
+    s.add_argument("--remove", action="store_true"); s.add_argument("--time", default="08:00")
+    s.add_argument("--args", default=None, help='run_daily.py options (default "--no-packets --fit-top 20")')
     sub.add_parser("mcp", help="serve jobbot tools over MCP (stdio)").set_defaults(fn=cmd_mcp)
     sub.add_parser("mcp-config", help="print MCP client configuration").set_defaults(fn=cmd_mcp_config)
     s = sub.add_parser("tasks"); s.set_defaults(fn=cmd_tasks)

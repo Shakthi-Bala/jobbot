@@ -188,6 +188,16 @@ def parse_ats_url(url: str) -> tuple[str, str, str] | None:
     return None
 
 
+def posting_key(url: str) -> tuple[str, str] | None:
+    """The public posting a URL names, however it is linked: ('greenhouse', '7309064') for
+    boards.greenhouse.io/acme/jobs/7309064 and for a career site's ?gh_jid=7309064."""
+    p = parse_ats_url(url or "")
+    if p:
+        return (p[0], p[2])
+    m = re.search(r"[?&]gh_jid=(\d+)", url or "")
+    return ("greenhouse", m.group(1)) if m else None
+
+
 def fetch_by_url(url: str) -> dict | None:
     """Fetch one live posting from its public ATS URL. None if it's gone.
 
@@ -346,19 +356,38 @@ def apply_parse(conn, job_id: str, raw_text: str, parsed: ParsedPosting, raw_htm
     return True
 
 
+COMPANY_SUFFIXES = {"inc", "llc", "ltd", "corp", "corporation", "co", "company", "gmbh", "plc", "the"}
+
+
+def company_key(name: str) -> str:
+    """'Physical Intelligence, Inc.', 'physicalintelligence' -> 'physicalintelligence'."""
+    words = core.normalize(name).split()
+    return "".join(w for w in words if w not in COMPANY_SUFFIXES) or "".join(words)
+
+
 def posting_id(conn, job: dict) -> str:
-    """Preserve legacy IDs while distinguishing new requisitions."""
+    """Preserve legacy IDs while distinguishing new requisitions.
+
+    One public ATS posting is one job, whichever source found it and however it spelled
+    the company (a board poll, Simplify and an alert email all land on the same row).
+    """
     public = parse_ats_url(job.get("url") or "")
-    if public and public[0] == "greenhouse":
+    key = posting_key(job.get("url") or "")
+    req_id = str(job.get("req_id") or "").strip() or None
+    if key:
         # Adopt the old row by its public URL when migrating away from shared
         # internal requisitions. Preserve its document/action foreign keys.
-        for row in conn.execute("SELECT id, url FROM jobs WHERE company=?", (job["company"],)):
-            if parse_ats_url(row["url"] or "") == public:
+        for row in conn.execute("SELECT id, url, req_id FROM jobs WHERE url LIKE ? ORDER BY first_seen",
+                                (f"%{key[1]}%",)):
+            other_req = str(row["req_id"] or "").strip()
+            if posting_key(row["url"] or "") == key and (
+                    key[0] == "greenhouse" or not req_id or not other_req or other_req == req_id):
                 return row["id"]
-    req_id = str(job.get("req_id") or "").strip() or None
     if req_id:
-        row = conn.execute("SELECT id, url FROM jobs WHERE company=? AND req_id=?",
-                           (job["company"], req_id)).fetchone()
+        key = company_key(job["company"])
+        row = next((r for r in conn.execute("SELECT id, url, company FROM jobs WHERE req_id=? "
+                                            "ORDER BY first_seen", (req_id,))
+                    if company_key(r["company"] or "") == key), None)
         other_public = parse_ats_url(row["url"] or "") if row else None
         if row and not (public and other_public and public != other_public):
             return row["id"]
@@ -451,6 +480,20 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
                 core.log_decision("discover", jid, "parse_failed", str(e), [job.get("url", "")])
     conn.commit()
     return new_ids
+
+
+RECORDED = ("applied", "responded", "interview", "rejected", "offer", "closed")
+
+
+def close_posting(conn, job_id: str, reason: str) -> None:
+    """The posting is gone: inactive, and `closed` unless you already recorded an outcome.
+    The closure is automatic, so a posting that comes back reopens (see may_reopen)."""
+    row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
+    conn.execute("UPDATE jobs SET active=0 WHERE id=?", (job_id,))
+    if row and row["status"] not in RECORDED:
+        conn.execute("UPDATE jobs SET status='closed' WHERE id=?", (job_id,))
+    conn.commit()
+    core.log_decision("discover", job_id, "closed", reason)
 
 
 def mark_missing_inactive(conn, company: str, seen_ids: set[str], board=None) -> int:
@@ -628,6 +671,8 @@ def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[st
             if result["manual"]:
                 core.warn(f"{result['manual']} Simplify listing(s) need a pasted description: "
                           f"{result['manual_path']}")
+            if result.get("closed"):
+                core.warn(f"{len(result['closed'])} tracked job(s) closed: Simplify listing closed or posting gone")
         except Exception as e:  # optional source; never fail the run on it
             core.warn(f"Simplify lists skipped: {e}")
     if alerts:
@@ -640,7 +685,18 @@ def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[st
             new_ids += ingest_urls(conn, web_search_urls(targets), targets, "web", min_pay)
         except Exception as e:
             core.warn(f"web search skipped: {e}")
-    return sort_by_pay(conn, new_ids)
+    from . import dedupe
+    try:   # the same posting from two sources becomes one job
+        merged = dedupe.run(conn, strong_only=True)["merged"]
+    except Exception as e:  # never lose a discovery run to a merge problem
+        core.warn(f"duplicate merge skipped: {e}")
+        merged = []
+    gone = {i for m in merged for i in m["ids"] if i != m.get("kept")}
+    # A new row merged into a job you already had is not new.
+    gone |= {m["kept"] for m in merged if not set(m["ids"]) <= set(new_ids)}
+    if merged:
+        core.warn(f"merged {len(gone)} duplicate job(s) found by more than one source")
+    return sort_by_pay(conn, [i for i in dict.fromkeys(new_ids) if i not in gone])
 
 
 def sort_by_pay(conn, job_ids: list[str]) -> list[str]:

@@ -55,6 +55,9 @@ does not authorize sending, uploading, applying or marking anything as sent.
 With the jobbot MCP server connected (`python jobbot.py mcp-config`), use its
 `pending_tasks`, `read_task` and `answer_task` tools instead of editing files, and
 its `run` tool to rerun the paused command.
+For Workday and company-site listings, follow
+`skills/jobbot-mode/playbooks/workday-postings.md`: `postings_to_add`, open each page in
+your own browser, then `add_job` with the verbatim description.
 
 A user can begin with: “Read AGENTS.md and answer the pending tasks in ~/jobbot-data/out/tasks.
 Validate the answers and rerun the paused command. Report any evidence gaps.”

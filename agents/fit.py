@@ -145,6 +145,8 @@ def score_job(conn, job_id: str, profile: dict | None = None) -> dict:
     conn.commit()
     if job["status"] not in ("applied", "responded", "interview", "rejected", "offer", "closed"):
         core.set_status(conn, job_id, status)
+    from . import versions
+    versions.assign(conn, job_id)
     reason = f"score {score} (threshold {threshold}); " + "; ".join(blockers + deal) \
         if blockers or deal else f"score {score} (threshold {threshold}). {result.summary}"
     core.log_decision("fit", job_id, decision, reason, [job["url"] or ""])
@@ -152,12 +154,16 @@ def score_job(conn, job_id: str, profile: dict | None = None) -> dict:
             "pay": core.pay_band(job["comp_max"])}
 
 
-def run(job_ids: list[str] | None = None) -> list[dict]:
+def run(job_ids: list[str] | None = None, top: int | None = None) -> list[dict]:
     """Score the given jobs, or every active job still at 'discovered', highest pay first.
+    With `top`, only the N best pre-screened backlog jobs are scored (no AI in the ranking).
     In manual mode, jobs waiting on a task are skipped; re-run after answering."""
     conn = core.connect()
     profile = core.load_profile()
-    if job_ids is None:
+    if job_ids is None and top is not None:
+        from . import prescreen
+        job_ids = [r["job_id"] for r in prescreen.rank(conn, profile)[:max(top, 0)]]
+    elif job_ids is None:
         job_ids = [r["id"] for r in conn.execute(
             "SELECT j.id FROM jobs j WHERE j.status='discovered' AND j.active=1 "
             f"ORDER BY {core.PAY_ORDER_SQL}").fetchall()]

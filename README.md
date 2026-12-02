@@ -38,11 +38,14 @@ python -m pip install -r requirements.txt
 python jobbot.py demo
 ```
 
+For exact, hash-checked versions (what CI tests on Python 3.10), install `requirements.lock` instead: `python -m pip install --require-hashes -r requirements.lock`.
+
 The offline demo runs the real import, packet, PDF-rendering, checks, and panel-report commands using the [example posting](data/evals/example-perception/posting.txt) and fictional profile. It supplies recorded JSON answers instead of calling a model. A fixture reviewer flags a vague contribution, the writer revises it using the same evidence, and the panel records both rounds. No API key, browser login, job-board request, or application submission is needed.
 
 Open the résumé, cover letter, `checks.json`, and `panel.md` in the packet directory printed at the end. Each run gets a fresh directory under `out/demo/`; `out/demo/latest.json` records the latest paths. Scores in this demo are fixtures, not assessments of an applicant. Your existing profile and tracker are untouched.
 
 For your own applications, run `python jobbot.py init` and edit the local files below. Initialization creates the tracker and copies examples only where those files do not already exist.
+Run `python jobbot.py doctor` any time for a read-only report on packages, PDF renderers, the private folder, profile references, publication deadlines, privacy hooks and the tracker; it exits non-zero when something will break a run.
 
 ### Your private folder
 
@@ -134,6 +137,9 @@ The command prints a job ID and the next step. In manual mode, complete any pend
 python jobbot.py discover --no-alerts
 python jobbot.py ingest POSTING_URL
 python jobbot.py jobs
+python jobbot.py prescreen           # rank the unscored backlog by titles and keywords, no AI
+python jobbot.py fit --top 10        # spend model calls on the ten best matches only
+python jobbot.py dedupe --dry-run    # the same role from several sources, merged into one job
 ```
 
 ### 2. Build and review
@@ -193,7 +199,10 @@ python jobbot.py sheet               # refresh the application spreadsheet
 python jobbot.py gaps --top 10       # assess gaps in the highest-paying roles
 python jobbot.py weekly              # summarize the application funnel
 python run_daily.py --top 3          # discovery, fit, and up to three packets
+python jobbot.py schedule --install  # run discovery + fit daily at 08:00 (systemd user timer)
 ```
+
+The scheduled run defaults to `--no-packets --fit-top 20`: it never builds packets on its own and spends model calls on the 20 best pre-screened jobs. Change it with `--args` and `--time`; preview the unit files with `python jobbot.py schedule`, and remove them with `--remove`.
 
 Manual-mode runs can pause for task answers. API-mode runs can incur model costs, particularly with the full review panel. Token usage is recorded in the decision log.
 

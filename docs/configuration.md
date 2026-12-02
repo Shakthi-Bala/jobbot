@@ -72,6 +72,8 @@ python jobbot.py master --family perception
 
 Drafting a master can require an AI task. Rendering an existing master does not require a new writing call. Families include `perception`, `rl`, `robotics_swe`, and `ml`; use `python jobbot.py master --help` for the full CLI choices. Master text is source material, not an independent quality endorsement.
 
+Each scored job also gets a résumé version: the family whose keywords best match the posting (title weighted highest). `python jobbot.py version JOB_ID` shows the choice and its keyword scores, `version JOB_ID rl` overrides it (kept through re-scoring), `version JOB_ID auto` drops the override, and `master --for JOB_ID` renders that family's one-pager. The weekly review reports outcomes by version.
+
 ## Reviews and model calls
 
 Configure mode and models in local `models.yaml`, copied from the tracked [example configuration](../models.example.yaml) by `init`. Without a local file, the example supplies the defaults (`mode: manual`). An existing local file without `mode` uses API mode; set `mode: manual` explicitly to queue local tasks. Unknown mode values are errors. In manual mode, task files and answer schemas are saved under `out/tasks/`; complete the answers in a coding-assistant session, validate them, and rerun the original command.
@@ -113,8 +115,13 @@ published professional emails and never infer affiliations or contact details.
     lists: [new_grad]          # new_grad, internships, or "Owner/Repo" in the same format
     max_age_days: 30
     categories: [AI/ML/Data, Software, Hardware]   # optional
+    verify_days: 3             # recheck open Simplify postings on their ATS this often
   ```
-  Listings pass your target titles, keywords and locations first. Greenhouse, Lever and Ashby links are fetched in full and enter the tracker with source `simplify`. Other links (Workday, company sites) are listed in `out/simplify/needs_description.md` with a ready `add-jd` command; jobbot does not scrape those sites. `python jobbot.py simplify --dry-run` counts matches; `discover --no-simplify` skips the lists.
+  Listings pass your target titles, keywords and locations first. Greenhouse, Lever and Ashby links are fetched in full and enter the tracker with source `simplify`. Other links (Workday, company sites) are listed in `out/simplify/needs_description.md` with a ready `add-jd` command; jobbot does not scrape those sites. With the MCP server connected, your assistant can work through that queue for you (`postings_to_add`, then `add_job` with the description it read in its own browser; see `skills/jobbot-mode/playbooks/workday-postings.md`). `python jobbot.py simplify --dry-run` counts matches; `discover --no-simplify` skips the lists.
+
+  `python jobbot.py boards` lists Greenhouse, Lever and Ashby boards that post on the lists but are missing from `companies.yaml`, ranked by listings matching your targets, with ready YAML lines. A configured company now posting from another board is flagged `MOVED?`: its entry probably polls an abandoned board.
+
+  Each run also closes tracked jobs whose listing Simplify marks closed, jobs added from Simplify that left every list (never when a list failed to download), and Simplify jobs whose Greenhouse/Lever/Ashby posting is gone. Postings on those three ATSs are rechecked live before any list-based closure, so Simplify alone never closes a live posting. Jobs you applied to keep their status and only become inactive; a closed posting that returns is reopened.
 - **Obsidian:** create the private `data/connectors.yaml`:
   ```yaml
   obsidian:

@@ -5,7 +5,7 @@ Daily log, follow-ups, outcomes, and the weekly funnel report.
 from __future__ import annotations
 
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from . import core
@@ -171,8 +171,73 @@ def daily_log(new_ids: list[str], packets: list[dict]) -> str:
     return text
 
 
+REPLY = ("responded", "interview", "offer", "rejected")
+INTERVIEW = ("interview", "offer")
+SMALL_SAMPLE = 5
+
+
+def _role_type(title: str, titles: list[str]) -> str:
+    low = (title or "").lower()
+    return next((t for t in titles if t.lower() in low), "other")
+
+
+def applications(conn) -> list[dict]:
+    """Every job you applied to, with what happened after (from the action log)."""
+    from . import versions
+    rows = conn.execute("SELECT j.*, MIN(a.at) AS applied_at FROM jobs j JOIN actions a ON a.job_id=j.id "
+                        "WHERE a.action='applied' GROUP BY j.id").fetchall()
+    out = []
+    for r in rows:
+        acts = conn.execute("SELECT action, at FROM actions WHERE job_id=? AND at >= ? ORDER BY at",
+                            (r["id"], r["applied_at"])).fetchall()
+        kinds = {a["action"] for a in acts}
+        first_reply = next((a["at"] for a in acts if a["action"] in REPLY), None)
+        days = None
+        if first_reply:
+            days = (datetime.fromisoformat(first_reply) - datetime.fromisoformat(r["applied_at"])).days
+        out.append({"id": r["id"], "title": r["title"], "source": r["source"] or "unknown",
+                    "pay": core.pay_band(r["comp_max"]),
+                    "version": r["resume_family"] or versions.classify(r["title"], r["raw_text"] or "")["family"],
+                    "replied": bool(kinds & set(REPLY)), "interview": bool(kinds & set(INTERVIEW)),
+                    "offer": "offer" in kinds, "days_to_reply": days})
+    return out
+
+
+def outcome_stats(conn, profile: dict) -> list[str]:
+    """Response and interview rates by source, pay band, résumé version and role type."""
+    apps = applications(conn)
+    lines = ["## Outcomes (all time)", ""]
+    if not apps:
+        return lines + ["No applications recorded yet (`python jobbot.py mark-applied JOB_ID`).", ""]
+    waits = sorted(a["days_to_reply"] for a in apps if a["days_to_reply"] is not None)
+    replied = sum(a["replied"] for a in apps)
+    lines.append(f"{len(apps)} applied, {replied} replied ({replied / len(apps):.0%}), "
+                 f"{sum(a['interview'] for a in apps)} reached interview, {sum(a['offer'] for a in apps)} offer(s)"
+                 + (f"; median {waits[len(waits) // 2]} day(s) to first reply" if waits else "") + ".")
+    lines += [f"Rows with fewer than {SMALL_SAMPLE} applications are marked *; don't tune on them.", ""]
+    titles = profile.get("targets", {}).get("titles", []) or []
+    order = {"pay band": [label for _, label in core.PAY_BANDS] + ["pay not listed"]}
+    for label, key in (("source", lambda a: a["source"]), ("pay band", lambda a: a["pay"]),
+                       ("résumé version", lambda a: a["version"]),
+                       ("role type", lambda a: _role_type(a["title"], titles))):
+        groups: dict[str, list] = {}
+        for a in apps:
+            groups.setdefault(key(a), []).append(a)
+        rank = order.get(label)
+        names = sorted(groups, key=lambda g: (rank.index(g) if rank and g in rank else 99, -len(groups[g]), g))
+        lines += [f"### By {label}", "", f"| {label} | applied | replied | interview | reply rate | interview rate |",
+                  "|---|---|---|---|---|---|"]
+        for g in names:
+            xs = groups[g]
+            n, rep, inter = len(xs), sum(x["replied"] for x in xs), sum(x["interview"] for x in xs)
+            lines.append(f"| {g}{'*' if n < SMALL_SAMPLE else ''} | {n} | {rep} | {inter} | "
+                         f"{rep / n:.0%} | {inter / n:.0%} |")
+        lines.append("")
+    return lines
+
+
 def weekly_review() -> str:
-    """Funnel and response rates by source and role type."""
+    """Funnel, then outcome rates by source, pay band, résumé version and role type."""
     conn = core.connect()
     since = (date.fromisoformat(core.today()) - timedelta(days=7)).isoformat()
     q = lambda sql, *a: conn.execute(sql, a).fetchone()[0]
@@ -187,28 +252,8 @@ def weekly_review() -> str:
              f"discovered {discovered} -> shortlisted {shortlisted} -> applied {applied} "
              f"-> responses {responses}", ""]
 
-    def rate_table(group_sql: str, label: str) -> list[str]:
-        rows = conn.execute(f"""
-            SELECT {group_sql} AS g,
-                   COUNT(DISTINCT CASE WHEN a.action='applied' THEN j.id END) AS applied,
-                   COUNT(DISTINCT CASE WHEN a.action IN ('responded','interview','offer')
-                         THEN j.id END) AS positive
-            FROM jobs j JOIN actions a ON a.job_id=j.id GROUP BY g""").fetchall()
-        out = [f"## Response rate by {label} (all time)", "", f"| {label} | applied | positive | rate |",
-               "|---|---|---|---|"]
-        for r in rows:
-            if r["applied"]:
-                out.append(f"| {r['g']} | {r['applied']} | {r['positive']} | "
-                           f"{r['positive'] / r['applied']:.0%} |")
-        return out + [""]
-
-    lines += rate_table("j.source", "source")
     profile = core.load_profile()
-    titles = profile.get("targets", {}).get("titles", [])
-    case = "CASE " + " ".join(
-        f"WHEN lower(j.title) LIKE '%{t.lower().replace(chr(39), '')}%' THEN '{t.replace(chr(39), '')}'"
-        for t in titles) + " ELSE 'other' END" if titles else "'all'"
-    lines += rate_table(case, "role type")
+    lines += outcome_stats(conn, profile)
 
     scores = conn.execute(
         "SELECT f.score, EXISTS(SELECT 1 FROM actions a WHERE a.job_id=f.job_id AND a.action IN "

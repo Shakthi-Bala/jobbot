@@ -33,7 +33,12 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y poppler-utils fonts-dejavu-core
-          python -m pip install -r requirements.txt
+          # 3.10 installs the hash-checked lock; 3.12 tracks the newest allowed versions.
+          if [ "${{ matrix.python }}" = "3.10" ]; then
+            python -m pip install --require-hashes -r requirements.lock
+          else
+            python -m pip install -r requirements.txt
+          fi
           python -c "import typst; print('Typst renderer available')"
       - name: Fixed writing and salary regression corpora
         run: python -m pytest -q tests/test_regression_corpora.py --junitxml=corpus-results.xml

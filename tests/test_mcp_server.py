@@ -73,3 +73,25 @@ def test_add_job_needs_a_real_description(env, monkeypatch):
 def test_client_config_points_at_this_checkout():
     server = mcp_server.client_config()["mcpServers"]["jobbot"]
     assert server["args"][-1] == "mcp" and server["args"][0].endswith("jobbot.py")
+
+
+def test_postings_to_add_and_add_job_guards(env):
+    from agents import simplify
+    simplify.write_queue([{"company": "Acme", "title": "Perception Engineer", "location": "Boston, MA",
+                           "url": "https://acme.wd5.myworkdayjobs.com/Ext/job/Boston/P_R1", "posted_at": None,
+                           "sponsorship": ""}])
+    err, text = call("postings_to_add")
+    assert not err and "myworkdayjobs" in text
+    err, text = call("add_job", company="Acme", title="Perception Engineer",
+                     description="Checking your browser before accessing. Verify you are human. " * 5)
+    assert err and "bot check" in text
+    err, text = call("add_job", company="Acme", title="Perception Engineer", url="javascript:alert(1)",
+                     description="Build SLAM systems for mobile robots. " * 10)
+    assert err and "https" in text
+    err, text = call("add_job", company="Acme", title="Perception Engineer", location="Boston, MA",
+                     url="https://acme.wd5.myworkdayjobs.com/Ext/job/Boston/P_R1",
+                     description="Build SLAM systems for mobile robots. " * 10)
+    assert not err and json.loads(text)["job_id"]
+    assert json.loads(call("postings_to_add")[1]) == []           # added postings leave the queue
+    simplify.write_queue([])
+    assert not simplify.queue_paths()[1].exists()

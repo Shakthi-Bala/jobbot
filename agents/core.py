@@ -268,6 +268,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 _JOB_COLUMNS = {
     "comp_min": "INTEGER", "comp_max": "INTEGER", "comp_currency": "TEXT",
     "comp_text": "TEXT", "comp_source": "TEXT", "raw_html": "TEXT",
+    "resume_family": "TEXT", "resume_family_source": "TEXT",
 }
 
 

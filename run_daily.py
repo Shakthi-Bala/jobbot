@@ -3,7 +3,7 @@
 highest pay first. In manual mode, run it during your coding-assistant session: AI steps
 become tasks in out/tasks/, and re-running continues where it stopped.
 
-    python run_daily.py [--top 3] [--no-web] [--no-alerts] [--no-packets]
+    python run_daily.py [--top 3] [--fit-top N] [--no-web] [--no-alerts] [--no-packets]
 
 Run it while you're at the computer. Nothing is ever submitted or sent.
 """
@@ -30,12 +30,13 @@ def main(argv=None) -> None:
     p.add_argument("--no-web", action="store_true")
     p.add_argument("--no-alerts", action="store_true")
     p.add_argument("--no-packets", action="store_true")
+    p.add_argument("--fit-top", type=int, help="score only the N best pre-screened jobs per run")
     a = p.parse_args(argv)
 
     print(f"=== jobbot daily run {core.now()} ===")
     new_ids = run_stage('discovery', lambda: discover.run(web=not a.no_web, alerts=not a.no_alerts))
     print(f"discovered {len(new_ids)} new job(s)")
-    scored = run_stage('fit', fit.run)
+    scored = run_stage('fit', lambda: fit.run() if a.fit_top is None else fit.run(top=a.fit_top))
     print(f"scored {len(scored)} job(s)")
 
     packets = []
