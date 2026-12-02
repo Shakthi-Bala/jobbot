@@ -176,4 +176,7 @@ def run(job_ids: list[str] | None = None, top: int | None = None) -> list[dict]:
         except core.JobbotError as e:
             core.warn(f"fit {jid}: {e}")
             core.log_decision("fit", jid, "error", str(e))
+        except Exception as e:  # one malformed job must not stop the backlog
+            core.warn(f"fit {jid}: unexpected {type(e).__name__}: {e}")
+            core.log_decision("fit", jid, "crash", type(e).__name__)
     return results

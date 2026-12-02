@@ -10,18 +10,46 @@ Run it while you're at the computer. Nothing is ever submitted or sent.
 from __future__ import annotations
 
 import argparse
+import contextlib
+import fcntl
+import sys
+import traceback
 
 from agents import core, discover, fit, packet, tracker
 
+CRASHED: list[str] = []
+
 
 def run_stage(name, action):
-    """Keep already stored work usable when an expected provider/source error occurs."""
+    """Keep already stored work usable when a stage fails. Expected provider/source errors
+    pause the stage; an unexpected crash is logged, the run continues and exits non-zero."""
     try:
         return action()
     except core.JobbotError as e:
         core.log_decision('run_daily', None, f'{name}_error', str(e))
         core.warn(f'{name} paused: {e}')
         return []
+    except Exception as e:  # unattended runs must finish the other stages
+        CRASHED.append(name)
+        core.log_decision('run_daily', None, f'{name}_crash', type(e).__name__)
+        traceback.print_exc(file=sys.stderr)
+        core.warn(f'{name} crashed ({type(e).__name__}); other stages continue')
+        return []
+
+
+@contextlib.contextmanager
+def single_run():
+    """One daily run at a time (a timer and a manual run must not interleave writes)."""
+    core.ensure_private()
+    with open(core.DATA / ".run_daily.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise core.JobbotError("another run_daily.py is already running; try again when it finishes")
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
 
 
 def main(argv=None) -> None:
@@ -32,7 +60,18 @@ def main(argv=None) -> None:
     p.add_argument("--no-packets", action="store_true")
     p.add_argument("--fit-top", type=int, help="score only the N best pre-screened jobs per run")
     a = p.parse_args(argv)
+    CRASHED.clear()
+    try:
+        with single_run():
+            _run(a)
+    except core.JobbotError as e:
+        print(f"error: {e}", file=sys.stderr)
+        sys.exit(1)
+    if CRASHED:
+        sys.exit(2)
 
+
+def _run(a) -> None:
     print(f"=== jobbot daily run {core.now()} ===")
     new_ids = run_stage('discovery', lambda: discover.run(web=not a.no_web, alerts=not a.no_alerts))
     print(f"discovered {len(new_ids)} new job(s)")
@@ -63,6 +102,9 @@ def main(argv=None) -> None:
         notes = run_stage('obsidian', lambda: obsidian.sync() if obsidian.config_present() else {})
         if notes:
             print(f"obsidian: {notes['written']} note(s) updated in {notes['folder']}")
+            for m in notes.get("reminders", []):
+                print(f"obsidian: you ticked applied for {m['job_id']}; record it with "
+                      f"python jobbot.py mark-applied {m['job_id']}")
     pending = core.pending_tasks()
     if pending:
         print(f"{len(pending)} AI step(s) waiting for your coding assistant in {core.tasks_dir()}; "

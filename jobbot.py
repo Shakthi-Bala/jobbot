@@ -33,6 +33,7 @@
     python jobbot.py sheet                     refresh data/applications.xlsx (keeps your Applied?/Notes)
     python jobbot.py privacy [--install-hook]  refuse to commit/push if tracked files contain your personal details
     python jobbot.py migrate-private [--dry-run]   move personal files out of this checkout
+    python jobbot.py backup [--to DIR] [--recipient KEY | --passphrase-file F] [--verify]   encrypted backup
 
 Personal files live outside the checkout in ~/jobbot-data (override with JOBBOT_HOME);
 data/... and out/... below are inside that folder.
@@ -81,6 +82,20 @@ def cmd_doctor(_):
     warns = sum(r[0] == doctor.WARN for r in results)
     print(f"\n{fails} problem(s), {warns} warning(s)" if fails or warns else "\neverything looks good")
     sys.exit(1 if fails else 0)
+
+
+def cmd_backup(a):
+    from agents import backup
+    if a.recipient and a.passphrase_file:
+        raise core.JobbotError("use --recipient or --passphrase-file, not both")
+    path = backup.create(Path(a.to) if a.to else None, a.recipient,
+                         Path(a.passphrase_file) if a.passphrase_file else None)
+    print(f"encrypted backup: {path} ({path.stat().st_size // 1024} KB, mode 600)")
+    if a.verify:
+        print(f"verified: {backup.verify(path, Path(a.passphrase_file) if a.passphrase_file else None)} "
+              "archive entries decrypt cleanly")
+    for p in backup.plaintext_copies(path.parent):
+        print(f"  unencrypted copy still here: {p.name}  (delete it once you trust the encrypted backup)")
 
 
 def cmd_migrate_private(a):
@@ -145,6 +160,9 @@ def cmd_obsidian(a):
     r = obsidian.sync(dry_run=a.dry_run)
     verb = "would write" if a.dry_run else "wrote"
     print(f"{r['notes']} job note(s) in {r['folder']}; {verb} {r['written']} ({r['created']} new)")
+    for m in r.get("reminders", []):
+        print(f"  ticked applied in Obsidian, not recorded: {m['label']}\n"
+              f"    python jobbot.py mark-applied {m['job_id']}")
 
 
 def cmd_schedule(a):
@@ -546,6 +564,10 @@ def main(argv=None):
     s.add_argument("--install-hook", action="store_true", help="scan before every git commit and push")
     s.add_argument('--push', action='store_true', help='scan outgoing commits from pre-push stdin')
     s.add_argument('--staged', action='store_true', help='scan staged files (pre-commit hook)')
+    s = sub.add_parser("backup", help="encrypted backup of the private folder (gpg or age)")
+    s.set_defaults(fn=cmd_backup); s.add_argument("--to"); s.add_argument("--recipient")
+    s.add_argument("--passphrase-file"); s.add_argument("--verify", action="store_true",
+                                                        help="decrypt to a pipe and check the archive")
     s = sub.add_parser('migrate-private', help='move personal files out of the code checkout')
     s.set_defaults(fn=cmd_migrate_private); s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser("obsidian", help="write one Obsidian note per job (data/connectors.yaml)")

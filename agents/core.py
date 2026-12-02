@@ -256,7 +256,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     if path == DB_PATH:
         ensure_private()
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=30)   # wait out the dashboard or a scheduled run
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript((ROOT / "schema.sql").read_text(encoding="utf-8"))

@@ -235,7 +235,54 @@ def models() -> list[tuple[str, str, str]]:
              "API mode but ANTHROPIC_API_KEY is not set (or set `mode: manual` in models.yaml)")]
 
 
-CHECKS = (packages, renderers, private_folder, profile_report, hooks, tracker, models)
+STRAY_NAMES = {"tracker.db", "approved_bullets.yaml", "answers_bank.yaml", "master_resume.yaml",
+               "decisions.tsv", "applications.edits.json"}
+STRAY_PLACES = ("Downloads", "Desktop", "Documents")
+
+
+def stray_copies(home: Path | None = None, depth: int = 3) -> list[tuple[str, str, str]]:
+    """Old copies of private data outside the protected folder (e.g. an unzipped export)."""
+    home = home or Path.home()
+    skip = {core.PRIVATE.resolve(), core.ROOT.resolve()}
+    found: set[Path] = set()
+    for place in STRAY_PLACES:
+        base = home / place
+        if not base.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(base):
+            here = Path(dirpath)
+            if here.resolve() in skip or len(here.relative_to(base).parts) >= depth:
+                dirnames[:] = []
+                continue
+            dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in ("node_modules", ".venv")]
+            if STRAY_NAMES & set(filenames):
+                found.add(here)
+    return [(WARN, "privacy", f"private-looking jobbot files outside {core.PRIVATE}: {p} "
+                              "(move what you need into the private folder, then delete it)")
+            for p in sorted(found)] or [(OK, "privacy", "no stray copies of private data in "
+                                                       + ", ".join(f"~/{p}" for p in STRAY_PLACES))]
+
+
+def backups() -> list[tuple[str, str, str]]:
+    from . import backup
+    out = []
+    folder = backup.default_dir()
+    plain = backup.plaintext_copies(folder)
+    if plain:
+        out.append((WARN, "backup", f"{len(plain)} unencrypted file(s) in {folder} (e.g. {plain[0].name}); "
+                                    "make an encrypted backup (python jobbot.py backup) and delete them"))
+    last = backup.latest(folder)
+    if last is None:
+        out.append((WARN, "backup", f"no encrypted backup in {folder}; run: python jobbot.py backup"))
+    else:
+        import time
+        age = (time.time() - last.stat().st_mtime) / 86400
+        if age > 30:
+            out.append((WARN, "backup", f"latest encrypted backup is {age:.0f} days old ({last.name})"))
+    return out or [(OK, "backup", f"encrypted backup {last.name}")]
+
+
+CHECKS = (packages, renderers, private_folder, profile_report, hooks, tracker, models, backups, stray_copies)
 
 
 def run() -> list[tuple[str, str, str]]:
