@@ -40,7 +40,7 @@ PRIVATE_PATHS = ('.env', 'models.yaml', 'data/companies.old.yaml', 'data/profile
                  'data/token.json', 'data/tracker.db', 'data/master_resume.yaml',
                  'data/approved_bullets.yaml', 'data/decisions.tsv', 'data/daily_log.md',
                  'data/weekly_review.md', 'data/run.log', 'data/applications.xlsx',
-                 'data/applications.edits.json',
+                 'data/applications.edits.json', 'data/connectors.yaml',
                  '.streamlit/secrets.toml', 'my_resume/', 'research_paper/', 'data/uploads/', 'out/')
 
 

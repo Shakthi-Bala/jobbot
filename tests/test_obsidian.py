@@ -1,0 +1,76 @@
+"""Obsidian notes: one per job, user text preserved, never inside a git repository by accident."""
+import subprocess
+
+import pytest
+
+from agents import core, obsidian
+
+
+@pytest.fixture
+def vault(env, job):
+    v = env / "vault"
+    (v / ".obsidian").mkdir(parents=True)
+    conn = core.connect()
+    conn.execute("UPDATE jobs SET status='shortlisted', comp_min=150000, comp_max=200000 WHERE id=?", (job["id"],))
+    conn.execute("INSERT INTO fit (job_id, score, strengths_json, gaps_json, restrictions_json, unknowns_json, "
+                 "questions_json, decision) VALUES (?, 81, ?, ?, ?, ?, ?, 'shortlist')",
+                 (job["id"], core.dumps([{"text": "PRIVATE-RESULT 3.8%", "fact_ids": ["F001"]}]),
+                  core.dumps(["No CUDA"]), core.dumps([{"type": "export_control", "quote": "U.S. persons"}]),
+                  core.dumps(["Sponsorship not stated"]), core.dumps([])))
+    conn.commit()
+    return v
+
+
+def test_notes_and_dashboard(vault, job):
+    cfg = {"vault": str(vault), "folder": "Jobs"}
+    assert obsidian.sync(dry_run=True, cfg=cfg)["written"] == 1 and not (vault / "Jobs").exists()
+    r = obsidian.sync(cfg=cfg)
+    assert (r["notes"], r["created"]) == (1, 1)
+    note = next((vault / "Jobs").glob("Example Robotics - Perception Engineer*.md"))
+    text = note.read_text()
+    assert f"jobbot_id: {job['id']}" in text and "$150,000–$200,000" in text and "No CUDA" in text
+    assert "> U.S. persons" in text and "## My notes" in text
+    assert "PRIVATE-RESULT" not in text                                    # strengths are opt-in
+    assert f"[[{note.stem}]]" in (vault / "Jobs" / obsidian.DASHBOARD).read_text()
+    assert obsidian.sync(cfg=cfg)["written"] == 0                          # idempotent
+
+
+def test_user_text_survives_and_notes_can_move(vault, job):
+    cfg = {"vault": str(vault), "folder": "Jobs"}
+    obsidian.sync(cfg=cfg)
+    note = next((vault / "Jobs").glob("Example*.md"))
+    moved = vault / "Jobs" / "Archive" / "my name.md"
+    moved.parent.mkdir()
+    text = note.read_text().replace("tags:\n- job", "tags:\n- job\n- dream").replace(
+        "## My notes\n", "## My notes\nRecruiter said hi.\n") + "\nfooter of mine\n"
+    moved.write_text(text.replace("---\n", "---\nmine: kept\n", 1))
+    note.unlink()
+    core.connect().execute("UPDATE jobs SET status='needs_input' WHERE id=?", (job["id"],)).connection.commit()
+    obsidian.sync(cfg=cfg)
+    assert not note.exists()
+    new = moved.read_text()
+    assert "status: needs_input" in new and "Recruiter said hi." in new and "footer of mine" in new
+    assert "mine: kept" in new and "- dream" in new
+    assert obsidian.sync(cfg=cfg | {"include_strengths": True})["written"] == 1
+    assert "PRIVATE-RESULT" in moved.read_text()
+
+
+def test_refuses_unsafe_vaults(vault, env):
+    with pytest.raises(core.JobbotError, match="not an Obsidian vault"):
+        obsidian.sync(cfg={"vault": str(env)})
+    with pytest.raises(core.JobbotError, match="inside the vault"):
+        obsidian.sync(cfg={"vault": str(vault), "folder": "../out"})
+    subprocess.run(["git", "init", "-q"], cwd=vault, check=True)
+    with pytest.raises(core.JobbotError, match="git repository"):
+        obsidian.sync(cfg={"vault": str(vault)})
+    assert obsidian.sync(cfg={"vault": str(vault), "allow_git": True})["notes"] == 1
+    (vault / "Jobs" / obsidian.DASHBOARD).write_text("my own note")
+    with pytest.raises(core.JobbotError, match="not written by jobbot"):
+        obsidian.sync(cfg={"vault": str(vault), "allow_git": True})
+
+
+def test_config_lives_in_private_connectors_file(env):
+    with pytest.raises(core.JobbotError, match="connectors.yaml"):
+        obsidian.config()
+    (core.DATA / "connectors.yaml").write_text("obsidian:\n  vault: ~/v\n")
+    assert obsidian.config_present() and obsidian.config()["vault"] == "~/v"

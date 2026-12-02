@@ -23,7 +23,7 @@ jobbot is a Python toolkit for finding relevant roles, assessing fit, drafting t
 | Application writing | A tailored résumé, a cover letter when requested or configured, and draft application answers. |
 | Evidence checks | Fact references, metric consistency, required content, PDF extraction, page limits, and layout checks. |
 | Review panel | Seven reader personas, an editor, saved findings, and a bounded revision loop. |
-| Application tracking | A SQLite tracker, Streamlit dashboard, spreadsheet export, outcomes, and follow-up reminders. |
+| Application tracking | A SQLite tracker, Streamlit dashboard, spreadsheet export, optional Obsidian notes, outcomes, and follow-up reminders. |
 
 Approved bullet wording can be reused across applications. A gap coach identifies missing requirements and suggests work that could supply the evidence.
 
@@ -75,6 +75,8 @@ Open your coding assistant in this repository and type:
 > Read AGENTS.md and answer the pending tasks in ~/jobbot-data/out/tasks. Validate the answers and rerun the paused command. Report any evidence gaps.
 
 [AGENTS.md](AGENTS.md) documents the task/answer protocol and skill router; [CLAUDE.md](CLAUDE.md) points Claude Code to the same instructions. The assistant may need several rounds as later writing and review tasks are queued. Missing evidence requires your input.
+
+**MCP tools.** `python jobbot.py mcp-config` prints the setup for Claude Desktop and the `claude mcp add` command for Claude Code. The assistant then gets jobbot tools: list jobs, read a job, read and answer pending tasks (answers are validated against each task's schema before they are saved), add a pasted posting, and run discovery, fit, packets, checks, outreach drafts and gaps. Marking applied, sent or an outcome, approving wording and the spreadsheet are not exposed. The server needs no extra packages.
 
 **API mode** calls the Anthropic API. Set `mode: api` in `models.yaml` and provide `ANTHROPIC_API_KEY` in the process environment. Model identifiers must be available to your account. The built-in API adapter currently supports Anthropic models; other providers are not connected.
 
