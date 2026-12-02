@@ -25,6 +25,7 @@ follow each one fully and preserve its stop conditions and review status.
 | Find people and draft messages for one job | `playbooks/outreach.md` | `python jobbot.py outreach JOB_ID` |
 | Nudge people who haven't replied | `playbooks/follow-up.md` | `python jobbot.py followups --draft` |
 | Record a rejection, interview or offer | `playbooks/post-outcome.md` | `python jobbot.py outcome JOB_ID ...` |
+| Prepare for an interview | `skills/interview-prep` | `python jobbot.py prep JOB_ID` |
 | Weekly funnel and tuning | `playbooks/weekly-review.md` | `python jobbot.py weekly` |
 | What am I missing for these roles, what to build | `playbooks/career-gaps.md` | `python jobbot.py gaps` |
 

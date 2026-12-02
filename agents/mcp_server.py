@@ -37,6 +37,7 @@ COMMANDS = {
     "packet": {"--skip-review", "--offline", "--force"},
     "checks": {"--offline", "--outreach"},
     "outreach": set(),
+    "prep": {"--force"},
     "gaps": {"--summary", "--top"},
     "followups": {"--draft"},
     "tasks": {"--check"},

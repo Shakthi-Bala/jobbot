@@ -1,6 +1,7 @@
 # post-outcome
 
 1. Record the outcome: `python jobbot.py outcome JOB_ID {responded|interview|rejected|offer} --note "..."`.
+   For an interview, build the prep packet next: `python jobbot.py prep JOB_ID`.
 2. Note what worked or didn't: which resume version (see `actions` and the document hash),
    which source, fit score, whether there was a referral.
 3. Look for a repeat: has the same failure happened at least twice

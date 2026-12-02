@@ -177,9 +177,10 @@ python jobbot.py approve JOB_ID       # retain approved bullet wording
 python jobbot.py mark-applied JOB_ID  # run after submitting the application
 python jobbot.py followups --draft
 python jobbot.py outcome JOB_ID interview --note "Recruiter screen scheduled"
+python jobbot.py prep JOB_ID          # interview prep from the posting and the résumé you sent
 ```
 
-`mark-applied` records the submitted résumé hash and also promotes its wording. Outreach and follow-up commands prepare drafts; you send the messages yourself.
+`mark-applied` records the submitted résumé hash and also promotes its wording. `prep` writes `interview_prep.md` in the job folder: likely questions tied to posting lines, STAR stories built only from cited facts, honest answers for gaps, topics to refresh and questions to ask. Outreach and follow-up commands prepare drafts; you send the messages yourself.
 
 ## Review panel
 
