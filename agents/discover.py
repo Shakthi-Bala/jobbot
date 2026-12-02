@@ -523,7 +523,7 @@ def pay_fields(row) -> tuple:
     """An atomic range: invalid or non-USD columns cannot drive the USD salary filter."""
     lo, hi, currency, text, source = (row[k] for k in PAY_FIELDS)
     if ((lo is None and hi is None) or currency not in (None, '', 'USD')
-            or (lo is not None and lo < 0) or (hi is not None and hi <= 0)
+            or (lo is not None and lo < 0) or (hi is not None and hi < 0)
             or (lo is not None and hi is not None and lo > hi)):
         return None, None, None, text, None
     return lo, hi, currency, text, source
