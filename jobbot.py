@@ -132,12 +132,16 @@ def cmd_simplify(a):
         print(f"{len(r['closed'])} tracked job(s) {'would be' if a.dry_run else ''} closed: "
               "the listing closed or the posting is gone".replace("  ", " "))
     if a.dry_run:
+        if r.get("errors"):
+            raise core.JobbotError("Simplify listings incomplete")
         return
     if r['manual_path']:
         print(f"  see {r['manual_path']}")
     print(f"{len(r['new_ids'])} new job(s) added")
     _print_jobs(r['new_ids'])
     _pending_note()
+    if r.get("errors"):
+        raise core.JobbotError("Simplify listings incomplete")
 
 
 def cmd_boards(a):
@@ -400,7 +404,10 @@ def cmd_master(a):
         conn = core.connect()
         a.family = versions.assign(conn, a.for_job)
         print(f"{a.for_job}: {versions.LABELS.get(a.family, a.family)} version")
-    families = list(master.FAMILIES) if a.family == "all" else [a.family]
+    saved = master.load() if a.family == "all" else None
+    if a.family == "all" and not saved:
+        raise core.JobbotError('No saved master yet; run `job master --draft`')
+    families = list(saved["families"]) if saved else [a.family]
     for fam in families:
         r = master.render(None if fam == "full" else fam)
         bad = [f"{k}: {p}" for k, v in r["results"].items() for p in v]
@@ -501,16 +508,48 @@ def cmd_eval(a):
         print(evals.compare(a.labels[0], a.labels[1]))
 
 
+COMMAND_GROUPS = {
+    'job': {'list': 'jobs', 'add': 'add-jd', 'applied': 'mark-applied', 'sent': 'mark-sent',
+            **{name: name for name in ('fit', 'prescreen', 'packet', 'approve', 'checks', 'outreach',
+                                       'outcome', 'prep', 'followups', 'gaps', 'version', 'master')}},
+    'sync': {name: name for name in ('discover', 'simplify', 'boards', 'ingest', 'gmail-auth',
+                                     'dedupe', 'sheet', 'obsidian')},
+    'ops': {name: name for name in ('init', 'doctor', 'demo', 'weekly', 'eval', 'privacy', 'backup',
+                                    'migrate-private', 'schedule', 'mcp', 'mcp-config', 'tasks')},
+}
+COMMAND_HELP = {
+    'init': 'initialize the private workspace', 'discover': 'import from configured posting sources',
+    'fit': 'score the fit of saved postings', 'add-jd': 'import a saved job description',
+    'packet': 'draft and review an application packet', 'approve': 'record your packet approval or revision request',
+    'checks': 'run deterministic packet checks', 'outreach': 'draft outreach (never send)',
+    'mark-applied': 'record an application you submitted', 'mark-sent': 'record outreach you sent',
+    'outcome': 'record a response, interview, or other outcome', 'followups': 'list follow-ups and draft reminders',
+    'jobs': 'list jobs by pay', 'weekly': 'summarize your application funnel', 'eval': 'run or compare saved evaluations',
+    'gaps': 'identify evidence and skills gaps', 'ingest': 'import public ATS posting URLs',
+    'sheet': 'sync the application spreadsheet', 'master': 'draft or render a resume family',
+    'privacy': 'inspect Git files and commits for private data', 'tasks': 'list or validate manual tasks',
+}
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="jobbot", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    args = list(sys.argv[1:] if argv is None else argv)
     sub = p.add_subparsers(dest="cmd", required=True)
+    for name, description in {'job': 'track jobs and prepare applications', 'sync': 'import and sync sources',
+                              'ops': 'manage the workspace'}.items():
+        group = sub.add_parser(name, help=description, description=description)
+        group.add_argument('command', choices=COMMAND_GROUPS[name])
+    if args and args[0] in COMMAND_GROUPS and len(args) > 1:
+        mapped = COMMAND_GROUPS[args[0]].get(args[1])
+        if mapped:
+            args = [mapped, *args[2:]]
 
-    sub.add_parser("init").set_defaults(fn=cmd_init)
+    sub.add_parser("init", help=COMMAND_HELP["init"], description=COMMAND_HELP["init"]).set_defaults(fn=cmd_init)
     sub.add_parser("doctor", help="check the setup; read-only").set_defaults(fn=cmd_doctor)
     sub.add_parser('demo', help='run an isolated offline example with recorded fixture answers').set_defaults(fn=cmd_demo)
     sub.add_parser('gmail-auth', help='authorize Gmail interactively before scheduled discovery').set_defaults(fn=cmd_gmail_auth)
-    s = sub.add_parser("discover"); s.set_defaults(fn=cmd_discover)
+    s = sub.add_parser("discover", help=COMMAND_HELP["discover"], description=COMMAND_HELP["discover"]); s.set_defaults(fn=cmd_discover)
     s.add_argument("--no-web", action="store_true"); s.add_argument("--no-alerts", action="store_true")
     s.add_argument("--no-simplify", action="store_true", help="skip the SimplifyJobs lists")
     s = sub.add_parser("simplify", help="new-grad/internship postings from the SimplifyJobs GitHub lists")
@@ -521,54 +560,53 @@ def main(argv=None):
     s = sub.add_parser("boards", help="suggest Greenhouse/Lever/Ashby boards seen on Simplify")
     s.set_defaults(fn=cmd_boards); s.add_argument("--top", type=int, default=20)
     s.add_argument("--all", action="store_true", help="include boards with no listing matching your targets")
-    s = sub.add_parser("fit"); s.set_defaults(fn=cmd_fit); s.add_argument("job_ids", nargs="*")
+    s = sub.add_parser("fit", help=COMMAND_HELP["fit"], description=COMMAND_HELP["fit"]); s.set_defaults(fn=cmd_fit); s.add_argument("job_ids", nargs="*")
     s.add_argument("--top", type=int, help="score only the N best pre-screened backlog jobs")
-    s = sub.add_parser("add-jd"); s.set_defaults(fn=cmd_add_jd)
+    s = sub.add_parser("add-jd", help=COMMAND_HELP["add-jd"], description=COMMAND_HELP["add-jd"]); s.set_defaults(fn=cmd_add_jd)
     s.add_argument("file", help="text file with the job description, or - for stdin")
     s.add_argument("--company", required=True); s.add_argument("--title", required=True)
     s.add_argument("--location", default=""); s.add_argument("--url", default="")
     s.add_argument("--req-id", default="")
-    s = sub.add_parser("packet"); s.set_defaults(fn=cmd_packet); s.add_argument("job_id")
+    s = sub.add_parser("packet", help=COMMAND_HELP["packet"], description=COMMAND_HELP["packet"]); s.set_defaults(fn=cmd_packet); s.add_argument("job_id")
     s.add_argument("--skip-review", action="store_true"); s.add_argument("--offline", action="store_true")
-    s.add_argument("--no-panel", action="store_true", help="skip the 7-reader review panel")
+    s.add_argument("--no-panel", action="store_true", help="skip the advisory critique")
     s.add_argument("--force", action="store_true",
                    help="build even if the fit agent said skip (never overrides a blocked posting)")
-    s = sub.add_parser("approve"); s.set_defaults(fn=cmd_approve); s.add_argument("job_id")
-    s = sub.add_parser("checks"); s.set_defaults(fn=cmd_checks); s.add_argument("job_id")
+    s = sub.add_parser("approve", help=COMMAND_HELP["approve"], description=COMMAND_HELP["approve"]); s.set_defaults(fn=cmd_approve); s.add_argument("job_id")
+    s = sub.add_parser("checks", help=COMMAND_HELP["checks"], description=COMMAND_HELP["checks"]); s.set_defaults(fn=cmd_checks); s.add_argument("job_id")
     s.add_argument("--offline", action="store_true"); s.add_argument("--outreach", action="store_true")
-    s = sub.add_parser("outreach"); s.set_defaults(fn=cmd_outreach); s.add_argument("job_id")
-    s = sub.add_parser("mark-applied"); s.set_defaults(fn=cmd_mark_applied); s.add_argument("job_id")
-    s = sub.add_parser("mark-sent"); s.set_defaults(fn=cmd_mark_sent)
+    s = sub.add_parser("outreach", help=COMMAND_HELP["outreach"], description=COMMAND_HELP["outreach"]); s.set_defaults(fn=cmd_outreach); s.add_argument("job_id")
+    s = sub.add_parser("mark-applied", help=COMMAND_HELP["mark-applied"], description=COMMAND_HELP["mark-applied"]); s.set_defaults(fn=cmd_mark_applied); s.add_argument("job_id")
+    s = sub.add_parser("mark-sent", help=COMMAND_HELP["mark-sent"], description=COMMAND_HELP["mark-sent"]); s.set_defaults(fn=cmd_mark_sent)
     s.add_argument("contact_id", type=int)
-    s = sub.add_parser("outcome"); s.set_defaults(fn=cmd_outcome); s.add_argument("job_id")
+    s = sub.add_parser("outcome", help=COMMAND_HELP["outcome"], description=COMMAND_HELP["outcome"]); s.set_defaults(fn=cmd_outcome); s.add_argument("job_id")
     s.add_argument("outcome", choices=["responded", "interview", "rejected", "offer", "closed"])
     s.add_argument("--note", default="")
     s = sub.add_parser("prep", help="interview prep packet for a job at the interview stage")
     s.set_defaults(fn=cmd_prep); s.add_argument("job_id")
     s.add_argument("--force", action="store_true", help="prepare before an interview is recorded")
-    s = sub.add_parser("followups"); s.set_defaults(fn=cmd_followups)
+    s = sub.add_parser("followups", help=COMMAND_HELP["followups"], description=COMMAND_HELP["followups"]); s.set_defaults(fn=cmd_followups)
     s.add_argument("--draft", action="store_true")
-    s = sub.add_parser("jobs"); s.set_defaults(fn=cmd_jobs); s.add_argument("--status")
-    sub.add_parser("weekly").set_defaults(fn=cmd_weekly)
-    s = sub.add_parser("eval"); s.set_defaults(fn=cmd_eval)
+    s = sub.add_parser("jobs", help=COMMAND_HELP["jobs"], description=COMMAND_HELP["jobs"]); s.set_defaults(fn=cmd_jobs); s.add_argument("--status", choices=core.STATUSES)
+    sub.add_parser("weekly", help=COMMAND_HELP["weekly"], description=COMMAND_HELP["weekly"]).set_defaults(fn=cmd_weekly)
+    s = sub.add_parser("eval", help=COMMAND_HELP["eval"], description=COMMAND_HELP["eval"]); s.set_defaults(fn=cmd_eval)
     s.add_argument("action", choices=["run", "compare"]); s.add_argument("labels", nargs="+")
-    s = sub.add_parser("gaps"); s.set_defaults(fn=cmd_gaps); s.add_argument("job_ids", nargs="*")
+    s = sub.add_parser("gaps", help=COMMAND_HELP["gaps"], description=COMMAND_HELP["gaps"]); s.set_defaults(fn=cmd_gaps); s.add_argument("job_ids", nargs="*")
     s.add_argument("--top", type=int, default=10); s.add_argument("--summary", action="store_true")
     s = sub.add_parser("dedupe", help="merge duplicate jobs found by more than one source")
     s.set_defaults(fn=cmd_dedupe); s.add_argument("--dry-run", action="store_true")
     s.add_argument("--likely", action="store_true", help="also merge likely matches (same company, title, city)")
-    s = sub.add_parser("ingest"); s.set_defaults(fn=cmd_ingest); s.add_argument("urls", nargs="+")
-    sub.add_parser("sheet").set_defaults(fn=cmd_sheet)
-    s = sub.add_parser("master"); s.set_defaults(fn=cmd_master)
+    s = sub.add_parser("ingest", help=COMMAND_HELP["ingest"], description=COMMAND_HELP["ingest"]); s.set_defaults(fn=cmd_ingest); s.add_argument("urls", nargs="+")
+    sub.add_parser("sheet", help=COMMAND_HELP["sheet"], description=COMMAND_HELP["sheet"]).set_defaults(fn=cmd_sheet)
+    s = sub.add_parser("master", help=COMMAND_HELP["master"], description=COMMAND_HELP["master"]); s.set_defaults(fn=cmd_master)
     s.add_argument("--draft", action="store_true", help="(re)write data/master_resume.yaml")
-    s.add_argument("--family", default="full",
-                   choices=["full", "all", "perception", "rl", "robotics_swe", "ml"])
+    s.add_argument("--family", default="full", help="a family in the saved master, or full / all")
     s.add_argument("--for", dest="for_job", metavar="JOB_ID", help="the version chosen for this job")
     s = sub.add_parser("version", help="resume version per job: perception | rl | robotics_swe | ml")
     s.set_defaults(fn=cmd_version); s.add_argument("job_id", nargs="?")
     s.add_argument("family", nargs="?", help="override, or auto to drop the override")
     s.add_argument("--all", action="store_true", help="assign versions to jobs that have none")
-    s = sub.add_parser("privacy"); s.set_defaults(fn=cmd_privacy)
+    s = sub.add_parser("privacy", help=COMMAND_HELP["privacy"], description=COMMAND_HELP["privacy"]); s.set_defaults(fn=cmd_privacy)
     s.add_argument("--install-hook", action="store_true", help="scan before every git commit and push")
     s.add_argument('--push', action='store_true', help='scan outgoing commits from pre-push stdin')
     s.add_argument('--remote', help='with --push: remote name (the pre-push hook passes it)')
@@ -589,10 +627,12 @@ def main(argv=None):
     s.add_argument("--args", default=None, help='run_daily.py options (default "--no-packets --fit-top 20")')
     sub.add_parser("mcp", help="serve jobbot tools over MCP (stdio)").set_defaults(fn=cmd_mcp)
     sub.add_parser("mcp-config", help="print MCP client configuration").set_defaults(fn=cmd_mcp_config)
-    s = sub.add_parser("tasks"); s.set_defaults(fn=cmd_tasks)
+    s = sub.add_parser("tasks", help=COMMAND_HELP["tasks"], description=COMMAND_HELP["tasks"]); s.set_defaults(fn=cmd_tasks)
     s.add_argument("--check", action="store_true")
 
-    a = p.parse_args(argv)
+    a = p.parse_args(args)
+    if a.cmd in COMMAND_GROUPS:
+        p.error(f"choose a command for {a.cmd}")
     try:
         if a.fn in {cmd_discover, cmd_boards, cmd_simplify, cmd_ingest, cmd_fit, cmd_packet,
                     cmd_obsidian, cmd_sheet, cmd_dedupe, cmd_add_jd, cmd_backup}:

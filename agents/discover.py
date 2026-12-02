@@ -64,7 +64,7 @@ def hidden_text_flags(raw_html: str) -> list[str]:
     return flags
 
 
-def _pay(lo, hi, text: str, source: str) -> dict:
+def _pay(lo, hi, text: str | None, source: str | None) -> dict:
     listed = lo is not None or hi is not None
     return {"comp_min": int(lo) if lo is not None else None,
             "comp_max": int(hi) if hi is not None else None,
@@ -326,12 +326,16 @@ def parse_posting(job: dict) -> ParsedPosting:
 
 def verify_quotes(parsed: ParsedPosting, raw_text: str) -> list[str]:
     """Drop restrictions whose quote isn't verbatim in the posting. Returns dropped quotes."""
-    kept, dropped = [], []
+    kept = []
+    dropped: list[str] = []
     for r in parsed.restrictions:
         r.quote = html.unescape(r.quote)
-        (kept if core.quote_in_text(r.quote, raw_text) else dropped).append(r)
+        if core.quote_in_text(r.quote, raw_text):
+            kept.append(r)
+        else:
+            dropped.append(r.quote)
     parsed.restrictions = kept
-    return [r.quote for r in dropped]
+    return dropped
 
 
 # --------------------------------------------------------------- store
@@ -392,10 +396,10 @@ def posting_id(conn, job: dict) -> str:
                     key[0] == "greenhouse" or not req_id or not other_req or other_req == req_id):
                 return row["id"]
     if req_id:
-        key = company_key(job["company"])
+        company = company_key(job["company"])
         row = next((r for r in conn.execute("SELECT id, url, company FROM jobs WHERE req_id=? "
                                             "ORDER BY first_seen", (req_id,))
-                    if company_key(r["company"] or "") == key), None)
+                    if company_key(r["company"] or "") == company), None)
         other_public = parse_ats_url(row["url"] or "") if row else None
         if row and not (public and other_public and public != other_public):
             return row["id"]
@@ -593,18 +597,18 @@ def recheck(conn, rows) -> None:
                 # from the exact public posting independently confirms removal.
                 response = httpx.get(url, headers=UA, timeout=TIMEOUT)
                 if response.status_code in (404, 410):
-                    live = None
+                    live = False
                 else:
                     if not response.is_redirect:
                         response.raise_for_status()
                     live = True
             else:
-                live = fetch_by_url(url)
+                live = fetch_by_url(url) is not None
         except SOURCE_ERRORS as exc:
             last_errors.append('posting recheck')
             core.warn(f"posting recheck failed ({type(exc).__name__}) for {row['id']}")
             continue
-        if live is None:
+        if not live:
             close_posting(conn, row['id'], 'posting confirmed missing by its ATS endpoint')
         else:
             conn.execute('UPDATE jobs SET last_verified=? WHERE id=? AND active=1', (core.now(), row['id']))
@@ -749,6 +753,7 @@ def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[st
         try:
             result = simplify_lists.run(conn, targets, min_pay)
             new_ids += result["new_ids"]
+            last_errors.extend(result.get("errors", []))
             if result["manual"]:
                 core.warn(f"{result['manual']} Simplify listing(s) need a pasted description: "
                           f"{result['manual_path']}")
