@@ -43,6 +43,7 @@ The offline demo runs the real import, packet, PDF-rendering, checks, and panel-
 Open the résumé, cover letter, `checks.json`, and `panel.md` in the packet directory printed at the end. Each run gets a fresh directory under `out/demo/`; `out/demo/latest.json` records the latest paths. Scores in this demo are fixtures, not assessments of an applicant. Your existing profile and tracker are untouched.
 
 For your own applications, run `python jobbot.py init` and edit the local files below. Initialization creates the tracker and copies examples only where those files do not already exist.
+Run `python jobbot.py doctor` any time for a read-only report on packages, PDF renderers, the private folder, profile references, publication deadlines, privacy hooks and the tracker; it exits non-zero when something will break a run.
 
 ### Your private folder
 

@@ -2,6 +2,7 @@
 """jobbot command line. Every command stops before anything irreversible.
 
     python jobbot.py init                      create the tracker DB, copy example data
+    python jobbot.py doctor                    check packages, renderers, profile, hooks, folders, deadlines
     python jobbot.py discover [--no-web] [--no-alerts] [--no-simplify]
     python jobbot.py simplify [--dry-run]      new-grad/internship postings from the SimplifyJobs lists
     python jobbot.py prescreen [--top N]        rank the unscored backlog by titles/keywords (no AI)
@@ -64,6 +65,17 @@ def cmd_init(_):
             print(f"created {core.display(dst)} from the example; fill it in")
     print(f"private folder: {core.PRIVATE} (outside git; only you can read it)")
     print(f"tracker ready at {core.display(core.DB_PATH)}")
+
+
+def cmd_doctor(_):
+    from agents import doctor
+    results = doctor.run()
+    for level, area, message in results:
+        print(f"{level:<4} {area:<9} {message}")
+    fails = sum(r[0] == doctor.FAIL for r in results)
+    warns = sum(r[0] == doctor.WARN for r in results)
+    print(f"\n{fails} problem(s), {warns} warning(s)" if fails or warns else "\neverything looks good")
+    sys.exit(1 if fails else 0)
 
 
 def cmd_migrate_private(a):
@@ -375,6 +387,7 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("init").set_defaults(fn=cmd_init)
+    sub.add_parser("doctor", help="check the setup; read-only").set_defaults(fn=cmd_doctor)
     sub.add_parser('demo', help='run an isolated offline example with recorded fixture answers').set_defaults(fn=cmd_demo)
     sub.add_parser('gmail-auth', help='authorize Gmail interactively before scheduled discovery').set_defaults(fn=cmd_gmail_auth)
     s = sub.add_parser("discover"); s.set_defaults(fn=cmd_discover)
