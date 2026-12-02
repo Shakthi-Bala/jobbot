@@ -39,6 +39,7 @@ COMMANDS = {
     "weekly": set(),
     "ingest": set(),
     "privacy": set(),
+    "obsidian": {"--dry-run"},
 }
 RUN_TIMEOUT = 900
 

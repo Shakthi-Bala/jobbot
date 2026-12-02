@@ -57,9 +57,14 @@ def main(argv=None) -> None:
             packets.append(r)
 
     print(tracker.daily_log(new_ids, packets))
+    if (core.DATA / "connectors.yaml").exists():
+        from agents import obsidian
+        notes = run_stage('obsidian', lambda: obsidian.sync() if obsidian.config_present() else {})
+        if notes:
+            print(f"obsidian: {notes['written']} note(s) updated in {notes['folder']}")
     pending = core.pending_tasks()
     if pending:
-        print(f"{len(pending)} AI step(s) waiting for your coding assistant in out/tasks/; "
+        print(f"{len(pending)} AI step(s) waiting for your coding assistant in {core.tasks_dir()}; "
               "answer them with your coding assistant, then re-run run_daily.py")
 
 

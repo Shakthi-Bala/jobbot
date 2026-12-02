@@ -23,7 +23,7 @@ jobbot is a Python toolkit for finding relevant roles, assessing fit, drafting t
 | Application writing | A tailored résumé, a cover letter when requested or configured, and draft application answers. |
 | Evidence checks | Fact references, metric consistency, required content, PDF extraction, page limits, and layout checks. |
 | Review panel | Seven reader personas, an editor, saved findings, and a bounded revision loop. |
-| Application tracking | A SQLite tracker, Streamlit dashboard, spreadsheet export, outcomes, and follow-up reminders. |
+| Application tracking | A SQLite tracker, Streamlit dashboard, spreadsheet export, optional Obsidian notes, outcomes, and follow-up reminders. |
 
 Approved bullet wording can be reused across applications. A gap coach identifies missing requirements and suggests work that could supply the evidence.
 

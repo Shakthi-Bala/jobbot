@@ -21,6 +21,7 @@
     python jobbot.py ingest URL [URL ...]       add postings by ATS URL (manual-mode web search)
     python jobbot.py tasks [--check]           manual mode: pending assistant tasks
     python jobbot.py mcp | mcp-config          MCP server for Claude Desktop / Claude Code
+    python jobbot.py obsidian [--dry-run]      one Obsidian note per job + a dashboard note
     python jobbot.py master [--draft] [--family F]   master resume; F = perception|rl|robotics_swe|ml
     python jobbot.py sheet                     refresh data/applications.xlsx (keeps your Applied?/Notes)
     python jobbot.py privacy [--install-hook]  refuse to commit/push if tracked files contain your personal details
@@ -98,6 +99,13 @@ def cmd_simplify(a):
     print(f"{len(r['new_ids'])} new job(s) added")
     _print_jobs(r['new_ids'])
     _pending_note()
+
+
+def cmd_obsidian(a):
+    from agents import obsidian
+    r = obsidian.sync(dry_run=a.dry_run)
+    verb = "would write" if a.dry_run else "wrote"
+    print(f"{r['notes']} job note(s) in {r['folder']}; {verb} {r['written']} ({r['created']} new)")
 
 
 def cmd_mcp(_):
@@ -404,6 +412,8 @@ def main(argv=None):
     s.add_argument('--staged', action='store_true', help='scan staged files (pre-commit hook)')
     s = sub.add_parser('migrate-private', help='move personal files out of the code checkout')
     s.set_defaults(fn=cmd_migrate_private); s.add_argument('--dry-run', action='store_true')
+    s = sub.add_parser("obsidian", help="write one Obsidian note per job (data/connectors.yaml)")
+    s.set_defaults(fn=cmd_obsidian); s.add_argument("--dry-run", action="store_true")
     sub.add_parser("mcp", help="serve jobbot tools over MCP (stdio)").set_defaults(fn=cmd_mcp)
     sub.add_parser("mcp-config", help="print MCP client configuration").set_defaults(fn=cmd_mcp_config)
     s = sub.add_parser("tasks"); s.set_defaults(fn=cmd_tasks)

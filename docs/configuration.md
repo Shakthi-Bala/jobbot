@@ -115,6 +115,15 @@ published professional emails and never infer affiliations or contact details.
     categories: [AI/ML/Data, Software, Hardware]   # optional
   ```
   Listings pass your target titles, keywords and locations first. Greenhouse, Lever and Ashby links are fetched in full and enter the tracker with source `simplify`. Other links (Workday, company sites) are listed in `out/simplify/needs_description.md` with a ready `add-jd` command; jobbot does not scrape those sites. `python jobbot.py simplify --dry-run` counts matches; `discover --no-simplify` skips the lists.
+- **Obsidian:** create the private `data/connectors.yaml`:
+  ```yaml
+  obsidian:
+    vault: ~/Documents/Vault      # the folder opened as a vault
+    folder: Jobs
+    statuses: [shortlisted, ready_for_review, needs_input, applied, interview, offer]   # optional
+    include_strengths: false      # strengths quote your evidence; off by default
+  ```
+  `python jobbot.py obsidian` writes one note per job (details, pay, fit gaps, quoted restrictions, links to packet PDFs) and `_jobbot Dashboard.md`; `run_daily.py` refreshes them. jobbot owns its frontmatter keys and the block between its markers; your own text, tags and extra keys are kept, and notes may be renamed or moved inside the folder. A vault inside a git repository is refused unless you set `allow_git: true`. Anything that indexes or syncs your vault will see these notes.
 - **Discord:** set `DISCORD_WEBHOOK_URL` in the environment or ignored `.env` file. `python -m agents.notify --help` documents explicit updates and supported media attachments. Keep candidate data and credentials out of messages.
 - **Spreadsheet:** `python jobbot.py sheet` refreshes `data/applications.xlsx`. Review edits to application-status fields before refreshing; the integration can record entries marked as applied. Skipped, blocked, and closed rows disappear from the active sheet on refresh; their editable values remain in the hidden `Saved edits` worksheet and return if the job is reopened. A failed application recording stays visible for correction and prints an error to stderr. `Date applied` accepts an Excel date or `YYYY-MM-DD`; it sets the application event date and the ten-day follow-up date. Collection does not create directories for jobs without packets.
 - **Daily runs:** use `python run_daily.py --help` to control packet count and discovery sources. Manual mode queues tasks for your assistant; it cannot answer them unattended.
