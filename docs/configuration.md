@@ -72,6 +72,8 @@ python jobbot.py master --family perception
 
 Drafting a master can require an AI task. Rendering an existing master does not require a new writing call. Families include `perception`, `rl`, `robotics_swe`, and `ml`; use `python jobbot.py master --help` for the full CLI choices. Master text is source material, not an independent quality endorsement.
 
+Each scored job also gets a résumé version: the family whose keywords best match the posting (title weighted highest). `python jobbot.py version JOB_ID` shows the choice and its keyword scores, `version JOB_ID rl` overrides it (kept through re-scoring), `version JOB_ID auto` drops the override, and `master --for JOB_ID` renders that family's one-pager. The weekly review reports outcomes by version.
+
 ## Reviews and model calls
 
 Configure mode and models in local `models.yaml`, copied from the tracked [example configuration](../models.example.yaml) by `init`. Without a local file, the example supplies the defaults (`mode: manual`). An existing local file without `mode` uses API mode; set `mode: manual` explicitly to queue local tasks. Unknown mode values are errors. In manual mode, task files and answer schemas are saved under `out/tasks/`; complete the answers in a coding-assistant session, validate them, and rerun the original command.

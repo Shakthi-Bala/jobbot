@@ -27,7 +27,8 @@
     python jobbot.py schedule [--install [--time HH:MM] [--args A] | --remove]   daily systemd user timer
     python jobbot.py mcp | mcp-config          MCP server for Claude Desktop / Claude Code
     python jobbot.py obsidian [--dry-run]      one Obsidian note per job + a dashboard note
-    python jobbot.py master [--draft] [--family F]   master resume; F = perception|rl|robotics_swe|ml
+    python jobbot.py master [--draft] [--family F | --for JOB_ID]   master resume; F = perception|rl|robotics_swe|ml
+    python jobbot.py version JOB_ID [F|auto] | version --all   resume version per job (auto, or your override)
     python jobbot.py sheet                     refresh data/applications.xlsx (keeps your Applied?/Notes)
     python jobbot.py privacy [--install-hook]  refuse to commit/push if tracked files contain your personal details
     python jobbot.py migrate-private [--dry-run]   move personal files out of this checkout
@@ -363,6 +364,11 @@ def cmd_master(a):
     from agents import master
     if a.draft:
         print(f"wrote {core.display(master.draft())}")
+    if a.for_job:
+        from agents import versions
+        conn = core.connect()
+        a.family = versions.assign(conn, a.for_job)
+        print(f"{a.for_job}: {versions.LABELS.get(a.family, a.family)} version")
     families = list(master.FAMILIES) if a.family == "all" else [a.family]
     for fam in families:
         r = master.render(None if fam == "full" else fam)
@@ -370,6 +376,29 @@ def cmd_master(a):
         print(f"{r['dir'].name}/resume.pdf  " + ("all checks pass" if not bad else f"{len(bad)} problem(s)"))
         for b in bad:
             print("   -", b)
+
+
+def cmd_version(a):
+    from agents import versions
+    conn = core.connect()
+    if a.all:
+        print(f"assigned a version to {versions.fill_missing(conn)} job(s)")
+        return
+    if not a.job_id:
+        raise core.JobbotError("give a JOB_ID, or --all")
+    if a.family:
+        versions.override(conn, a.job_id, a.family)
+    job = core.get_job(conn, a.job_id)
+    if not job["resume_family"]:
+        versions.assign(conn, a.job_id)
+        job = core.get_job(conn, a.job_id)
+    c = versions.classify(job["title"], job["raw_text"] or "")
+    print(f"{a.job_id}: {versions.LABELS.get(job['resume_family'], job['resume_family'])} "
+          f"({job['resume_family_source']})")
+    print("  keyword scores: " + ", ".join(f"{f} {c['scores'][f]}" for f in versions.FAMILIES)
+          + (f"; strongest: {', '.join(c['reasons'])}" if c['reasons'] else ""))
+    if job["resume_family_source"] != "manual":
+        print(f"  override: python jobbot.py version {a.job_id} " + "|".join(versions.FAMILIES))
 
 
 def cmd_sheet(_):
@@ -495,6 +524,11 @@ def main(argv=None):
     s.add_argument("--draft", action="store_true", help="(re)write data/master_resume.yaml")
     s.add_argument("--family", default="full",
                    choices=["full", "all", "perception", "rl", "robotics_swe", "ml"])
+    s.add_argument("--for", dest="for_job", metavar="JOB_ID", help="the version chosen for this job")
+    s = sub.add_parser("version", help="resume version per job: perception | rl | robotics_swe | ml")
+    s.set_defaults(fn=cmd_version); s.add_argument("job_id", nargs="?")
+    s.add_argument("family", nargs="?", help="override, or auto to drop the override")
+    s.add_argument("--all", action="store_true", help="assign versions to jobs that have none")
     s = sub.add_parser("privacy"); s.set_defaults(fn=cmd_privacy)
     s.add_argument("--install-hook", action="store_true", help="scan before every git commit and push")
     s.add_argument('--push', action='store_true', help='scan outgoing commits from pre-push stdin')

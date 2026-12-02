@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS jobs (
   parsed_json TEXT,                  -- must_have, nice_to_have, restrictions...
   status TEXT DEFAULT 'discovered',  -- pipeline status, see README section 9
   comp_min INTEGER, comp_max INTEGER,-- annual base pay in USD, from the posting
-  comp_currency TEXT, comp_text TEXT, comp_source TEXT   -- ats | text
+  comp_currency TEXT, comp_text TEXT, comp_source TEXT,  -- ats | text
+  resume_family TEXT, resume_family_source TEXT          -- perception|rl|robotics_swe|ml; auto | manual
 );
 
 CREATE TABLE IF NOT EXISTS fit (

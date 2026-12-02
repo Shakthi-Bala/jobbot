@@ -145,6 +145,8 @@ def score_job(conn, job_id: str, profile: dict | None = None) -> dict:
     conn.commit()
     if job["status"] not in ("applied", "responded", "interview", "rejected", "offer", "closed"):
         core.set_status(conn, job_id, status)
+    from . import versions
+    versions.assign(conn, job_id)
     reason = f"score {score} (threshold {threshold}); " + "; ".join(blockers + deal) \
         if blockers or deal else f"score {score} (threshold {threshold}). {result.summary}"
     core.log_decision("fit", job_id, decision, reason, [job["url"] or ""])
