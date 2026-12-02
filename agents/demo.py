@@ -61,7 +61,7 @@ def run() -> dict:
     shutil.copy(SOURCE / 'data/evals/example-perception/posting.txt', posting)
     fixtures = json.loads((SOURCE / 'data/demo/answers.json').read_text())
     revision = json.loads((SOURCE / 'data/demo/revision.json').read_text())
-    env = dict(os.environ, JOBBOT_ROOT=str(root), JOBBOT_MODE='manual')
+    env = dict(os.environ, JOBBOT_ROOT=str(root), JOBBOT_HOME=str(root), JOBBOT_MODE='manual')
     # Force the recorded offline route; inherited provider keys are never used.
     events = []
     revision_recording = None

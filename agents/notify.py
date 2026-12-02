@@ -27,7 +27,7 @@ WEBHOOK_PATH = re.compile(r"/api(?:/v\d+)?/webhooks/\d+/[\w.-]+$")
 def webhook_url() -> str | None:
     if os.environ.get("DISCORD_WEBHOOK_URL"):
         return os.environ["DISCORD_WEBHOOK_URL"].strip()
-    env = core.ROOT / ".env"
+    env = core.PRIVATE / ".env"
     if env.exists():
         for line in env.read_text().splitlines():
             key, _, value = line.partition("=")

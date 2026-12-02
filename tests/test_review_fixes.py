@@ -339,9 +339,10 @@ def test_privacy_hook_uses_current_interpreter(env, monkeypatch):
     subprocess.run(['git', 'init', '-q'], cwd=repo, check=True)
     executable = '/tmp/interpreter with spaces/python'
     monkeypatch.setattr(sys, 'executable', executable)
-    hook = privacy.install_hook(repo).read_text()
+    hook = privacy.install_hook(repo)[0].read_text()
     command = next(line for line in hook.splitlines() if 'jobbot.py privacy --push' in line)
-    assert shlex.split(command)[0] == executable
+    words = [w for w in shlex.split(command) if not w.startswith('JOBBOT_HOME=')]
+    assert words[0] == executable
     assert 'privacy check failed' in hook
 
 

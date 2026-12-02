@@ -59,9 +59,7 @@ def mark_applied(job_id: str, applied_on: str | None = None) -> int | None:
         "SELECT * FROM documents WHERE job_id=? AND kind='resume' ORDER BY version DESC, id DESC LIMIT 1",
         (job_id,)).fetchone()
     if doc:
-        path = Path(doc["path"])
-        if not path.is_absolute():
-            path = core.ROOT / path
+        path = core.private_path(doc["path"])
         if not path.exists() or core.sha256_file(path) != doc["sha256"]:
             raise core.JobbotError("Recorded resume bytes are missing or changed; record the submitted file first")
         draft = core.job_dir(job_id, conn) / "resume.pdf"

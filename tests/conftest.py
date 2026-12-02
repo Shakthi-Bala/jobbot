@@ -1,11 +1,15 @@
+import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+# Never let a test resolve your real private folder.
+os.environ["JOBBOT_HOME"] = tempfile.mkdtemp(prefix="jobbot-test-home-")
 
 from agents import core  # noqa: E402
 
@@ -19,6 +23,8 @@ def env(tmp_path, monkeypatch):
     shutil.copy(ROOT / "data/profile.example.yaml", data / "profile.yaml")
     shutil.copy(ROOT / "data/answers_bank.example.yaml", data / "answers_bank.yaml")
     shutil.copy(ROOT / "data/companies.yaml", data / "companies.yaml")
+    monkeypatch.setenv("JOBBOT_HOME", str(tmp_path))
+    monkeypatch.setattr(core, "PRIVATE", tmp_path)
     monkeypatch.setattr(core, "DATA", data)
     monkeypatch.setattr(core, "OUT", out)
     monkeypatch.setattr(core, "DB_PATH", data / "tracker.db")

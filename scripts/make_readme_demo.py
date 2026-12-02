@@ -7,6 +7,7 @@ from pathlib import Path
 import hashlib
 import json
 import shutil
+import sys
 import subprocess
 import textwrap
 
@@ -14,6 +15,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = ROOT / 'docs/assets'
+sys.path.insert(0, str(ROOT))
+from agents import core  # noqa: E402  demo runs live in the private out/ folder
+DEMO = core.OUT / 'demo'
 FONTS = Path('/usr/share/fonts/truetype/dejavu')
 BG, PANEL, BORDER = '#0b1120', '#121e32', '#29374e'
 WHITE, MUTED, ACCENT = '#edf3ff', '#a6b5c9', '#63e6be'
@@ -105,11 +109,11 @@ def revision_frame(revision, after=False):
 
 
 def main():
-    latest = json.loads((ROOT / 'out/demo/latest.json').read_text())
+    latest = json.loads((DEMO / 'latest.json').read_text())
     if not latest.get('synthetic_data') or latest.get('network_calls') is not False:
         raise SystemExit('Only an offline synthetic demo can be published')
     workspace, packet = Path(latest['workspace']), Path(latest['packet'])
-    if not workspace.resolve().is_relative_to((ROOT / 'out/demo').resolve()):
+    if not workspace.resolve().is_relative_to(DEMO.resolve()):
         raise SystemExit('Demo workspace must be inside out/demo')
     recording = json.loads((workspace / 'demo-recording.json').read_text())
     checks = json.loads((packet / 'checks.json').read_text())
@@ -133,7 +137,7 @@ def main():
         'The CLI produced this report while running the synthetic offline example.\n\n'
         + (packet / 'panel.md').read_text())
     (ASSETS / 'demo-recording.json').write_text(json.dumps(recording, indent=2) + '\n')
-    staging = ROOT / 'out/readme_recording'
+    staging = core.OUT / 'readme_recording'
     staging.mkdir(parents=True, exist_ok=True)
     if shutil.which('pdftoppm'):
         subprocess.run(['pdftoppm', '-f', '1', '-singlefile', '-scale-to', '1100', '-png',

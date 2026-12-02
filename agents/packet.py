@@ -34,7 +34,7 @@ def _inputs(job, requested: Path, skip_review: bool, offline: bool, skip_panel: 
     """Invalidate checkpoints when evidence, instructions, code or options change."""
     paths = [core.DATA / n for n in ("profile.yaml", "answers_bank.yaml", "master_resume.yaml",
                                      "approved_bullets.yaml")]
-    paths += [core.ROOT / "models.yaml", core.ROOT / 'models.example.yaml', requested]
+    paths += [core.PRIVATE / "models.yaml", core.ROOT / 'models.example.yaml', requested]
     for folder in (core.TEMPLATES, core.SKILLS, core.PRINCIPLES):
         paths += sorted(p for p in folder.rglob("*") if p.is_file())
     for folder in (core.ROOT / "agents", core.ROOT / "checks"):
