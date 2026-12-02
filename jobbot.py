@@ -145,6 +145,9 @@ def cmd_obsidian(a):
     r = obsidian.sync(dry_run=a.dry_run)
     verb = "would write" if a.dry_run else "wrote"
     print(f"{r['notes']} job note(s) in {r['folder']}; {verb} {r['written']} ({r['created']} new)")
+    for m in r.get("reminders", []):
+        print(f"  ticked applied in Obsidian, not recorded: {m['label']}\n"
+              f"    python jobbot.py mark-applied {m['job_id']}")
 
 
 def cmd_schedule(a):

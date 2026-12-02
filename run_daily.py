@@ -63,6 +63,9 @@ def main(argv=None) -> None:
         notes = run_stage('obsidian', lambda: obsidian.sync() if obsidian.config_present() else {})
         if notes:
             print(f"obsidian: {notes['written']} note(s) updated in {notes['folder']}")
+            for m in notes.get("reminders", []):
+                print(f"obsidian: you ticked applied for {m['job_id']}; record it with "
+                      f"python jobbot.py mark-applied {m['job_id']}")
     pending = core.pending_tasks()
     if pending:
         print(f"{len(pending)} AI step(s) waiting for your coding assistant in {core.tasks_dir()}; "

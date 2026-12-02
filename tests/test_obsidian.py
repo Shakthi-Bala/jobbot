@@ -74,3 +74,27 @@ def test_config_lives_in_private_connectors_file(env):
         obsidian.config()
     (core.DATA / "connectors.yaml").write_text("obsidian:\n  vault: ~/v\n")
     assert obsidian.config_present() and obsidian.config()["vault"] == "~/v"
+
+
+def test_ticking_applied_only_reminds(vault, job):
+    cfg = {"vault": str(vault), "folder": "Jobs"}
+    obsidian.sync(cfg=cfg)
+    note = next((vault / "Jobs").glob("Example*.md"))
+    assert "i_applied: false" in note.read_text()
+    assert obsidian.sync(cfg=cfg)["reminders"] == []
+    note.write_text(note.read_text().replace("i_applied: false", "i_applied: true"))
+    r = obsidian.sync(cfg=cfg)
+    assert [m["job_id"] for m in r["reminders"]] == [job["id"]]
+    assert core.get_job(core.connect(), job["id"])["status"] != "applied"       # nothing recorded
+    assert "i_applied: true" in note.read_text()                                 # your tick is kept
+    assert f"mark-applied {job['id']}" in (vault / "Jobs" / obsidian.DASHBOARD).read_text()
+    core.connect().execute("UPDATE jobs SET status='applied' WHERE id=?", (job["id"],)).connection.commit()
+    assert obsidian.sync(cfg=cfg)["reminders"] == []                             # recorded: no reminder
+
+
+def test_ticked_task_outside_generated_block():
+    block = f"{obsidian.START}\n- [x] Applied\n{obsidian.END}"
+    assert not obsidian.ticked_applied(f"---\njobbot_id: x\n---\n{block}\n## My notes\n- [ ] Applied\n")
+    assert obsidian.ticked_applied(f"---\njobbot_id: x\n---\n{block}\n## My notes\n- [x] Applied 12/2\n")
+    assert obsidian.ticked_applied("- [X] I applied")
+    assert not obsidian.ticked_applied("---\n: : bad yaml [\n---\nnothing")

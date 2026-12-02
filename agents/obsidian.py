@@ -12,7 +12,12 @@ Configure in the private data/connectors.yaml:
       include_strengths: false        # strengths quote your evidence; off by default
 
 jobbot owns the frontmatter keys it writes and the block between its markers; your
-own text, tags and extra frontmatter are kept. Notes are found by `jobbot_id`, so you
+own text, tags and extra frontmatter are kept.
+
+Two-way, kept safe: tick the `i_applied` checkbox property (or a `- [x] Applied` task in
+your notes) and the next sync reminds you to run `python jobbot.py mark-applied JOB_ID`.
+The note never records the application itself: only mark-applied knows exactly which
+résumé you sent. Notes are found by `jobbot_id`, so you
 may rename or move them inside the folder. A vault inside a git repository is refused
 unless `allow_git: true`, so job notes never reach a remote by accident.
 Plain software: no AI, no network.
@@ -110,14 +115,39 @@ def _block(r, fit, packet: Path | None, cfg: dict) -> str:
     return "\n".join(lines)
 
 
+USER_DEFAULTS = {"i_applied": False}      # yours: set once if missing, never overwritten
+TICKED_RE = re.compile(r"^\s*[-*]\s+\[[xX]\]\s+(?:I\s+)?applied\b", re.I | re.M)
+RECORDED = ("applied", "responded", "interview", "rejected", "offer", "closed")
+
+
+def _meta(text: str) -> dict:
+    m = FRONT_RE.match(text)
+    try:
+        meta = (yaml.safe_load(m.group(1)) or {}) if m else {}
+    except yaml.YAMLError:
+        return {}
+    return meta if isinstance(meta, dict) else {}
+
+
+def ticked_applied(text: str) -> bool:
+    """You marked the note applied: the checkbox property, or a ticked task outside jobbot's block."""
+    if _meta(text).get("i_applied") is True:
+        return True
+    body = FRONT_RE.sub("", text, count=1)
+    if START in body and END in body:
+        before, rest = body.split(START, 1)
+        body = before + rest.split(END, 1)[1]
+    return bool(TICKED_RE.search(body))
+
+
 def render(existing: str, front: dict, block: str) -> str:
     """Merge into an existing note, keeping everything jobbot does not own."""
     m = FRONT_RE.match(existing)
-    meta = (yaml.safe_load(m.group(1)) or {}) if m else {}
-    if not isinstance(meta, dict):
-        meta = {}
+    meta = _meta(existing)
     body = existing[m.end():] if m else existing
     meta = front | {k: v for k, v in meta.items() if k not in front}
+    for key, value in USER_DEFAULTS.items():
+        meta.setdefault(key, value)
     if START in body and END in body:
         before, rest = body.split(START, 1)
         body = before + block + rest.split(END, 1)[1]
@@ -150,7 +180,7 @@ def sync(dry_run: bool = False, cfg: dict | None = None) -> dict:
                         f"ORDER BY company, title", statuses).fetchall()
     known = _index(target) if target.exists() else {}
     written = created = 0
-    entries = []
+    entries, reminders = [], []
     for r in rows:
         fit = conn.execute("SELECT * FROM fit WHERE job_id=?", (r["id"],)).fetchone()
         packet = core.job_dir(r["id"], conn, create=False)
@@ -166,6 +196,8 @@ def sync(dry_run: bool = False, cfg: dict | None = None) -> dict:
                 front["tags"] = list(dict.fromkeys(["job", *mine]))
         new = render(old, front, _block(r, fit, packet, cfg))
         entries.append((r, note))
+        if old and r["status"] not in RECORDED and ticked_applied(old):
+            reminders.append({"job_id": r["id"], "note": note, "label": f"{r['title']}, {r['company']}"})
         if new != old:
             written += 1
             created += not old
@@ -173,15 +205,21 @@ def sync(dry_run: bool = False, cfg: dict | None = None) -> dict:
                 note.parent.mkdir(parents=True, exist_ok=True)
                 note.write_text(new, encoding="utf-8")
     if not dry_run:
-        dashboard(target, entries)
-    return {"notes": len(rows), "written": written, "created": created, "folder": target}
+        dashboard(target, entries, reminders)
+    return {"notes": len(rows), "written": written, "created": created, "folder": target,
+            "reminders": reminders}
 
 
-def dashboard(target: Path, entries) -> Path:
+def dashboard(target: Path, entries, reminders=()) -> Path:
     path = target / DASHBOARD
     if path.exists() and START not in path.read_text(encoding="utf-8"):
         raise core.JobbotError(f"{path} exists and was not written by jobbot; rename it first")
     lines = ["# jobbot dashboard", "", START, ""]
+    if reminders:
+        lines += ["## Ticked applied, not recorded yet", "",
+                  "Run these yourself; they record which résumé you sent:", ""]
+        lines += [f"- [[{m['note'].stem}]]: `python jobbot.py mark-applied {m['job_id']}`" for m in reminders]
+        lines.append("")
     for status in DEFAULT_STATUSES + [s for s in core.STATUSES if s not in DEFAULT_STATUSES]:
         group = [(r, n) for r, n in entries if r["status"] == status]
         if group:

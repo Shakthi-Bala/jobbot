@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Obsidian becomes two-way, safely: each note gets a user-owned `i_applied` checkbox property (set once, never overwritten). Ticking it, or a `- [x] Applied` task outside the generated block, only produces a reminder in the CLI, `run_daily.py` and the dashboard to run `mark-applied`, which records the exact résumé sent.
 - Add an interview prep packet (`python jobbot.py prep JOB_ID [--force]`, new `interview-prep` skill), available once an interview is recorded. It reads the posting, the résumé recorded at `mark-applied` and verified facts; code removes unknown fact IDs, drops stories without evidence and clears non-verbatim posting quotes. `outcome … interview` now points to it.
 - The weekly review now reports outcomes: reply, interview and offer counts, median days to first reply, and reply and interview rates by source, pay band, résumé version and role type, with small samples (under 5) marked. Rejections count as replies; role-type matching no longer builds SQL from profile titles.
 - Pick a résumé version (perception, RL, robotics software or ML) for every scored job from posting keywords, title weighted highest, with a manual override (`python jobbot.py version JOB_ID [FAMILY|auto]`, `version --all`) that survives re-scoring. `master --for JOB_ID` renders the chosen one-pager. Stored in new `resume_family` columns, added to existing trackers on connect.
