@@ -54,7 +54,7 @@ LEGACY_MODELS = frozenset({
 })
 ASSET_MANIFEST = 'docs/assets/public-assets.json'
 PRIVATE_PATHS = ('.env', 'models.yaml', 'data/companies.old.yaml', 'data/profile.yaml', 'data/answers_bank.yaml', 'data/credentials.json',
-                 'data/token.json', 'data/tracker.db', 'data/master_resume.yaml',
+                 'data/token.json', 'data/tracker.db', 'data/.gmail-alert-cursor', 'data/master_resume.yaml',
                  'data/approved_bullets.yaml', 'data/decisions.tsv', 'data/daily_log.md',
                  'data/weekly_review.md', 'data/run.log', 'data/applications.xlsx',
                  'data/applications.edits.json', 'data/connectors.yaml',

@@ -111,10 +111,13 @@ def cmd_demo(_):
 
 def cmd_discover(a):
     from agents import discover
+    discover.last_errors.clear()
     ids = discover.run(web=not a.no_web, alerts=not a.no_alerts, simplify=not a.no_simplify)
     print(f"{len(ids)} new job(s), highest pay first")
     _print_jobs(ids)
     _pending_note()
+    if discover.last_errors:
+        raise core.JobbotError("Discovery incomplete: " + ", ".join(sorted(set(discover.last_errors))))
 
 
 def cmd_simplify(a):
@@ -591,7 +594,12 @@ def main(argv=None):
 
     a = p.parse_args(argv)
     try:
-        a.fn(a)
+        if a.fn in {cmd_discover, cmd_boards, cmd_simplify, cmd_ingest, cmd_fit, cmd_packet,
+                    cmd_obsidian, cmd_sheet, cmd_dedupe, cmd_add_jd, cmd_backup}:
+            with core.workflow_lock():
+                a.fn(a)
+        else:
+            a.fn(a)
     except core.ManualTaskPending as e:
         command = shlex.join(['python', 'jobbot.py', *(sys.argv[1:] if argv is None else argv)])
         print(f"{e}\nAnswer the pending tasks in {core.tasks_dir()} with your coding assistant, "

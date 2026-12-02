@@ -104,3 +104,42 @@ def test_reimport_can_correct_a_manual_posting_id_without_losing_history(env):
     result = discover.add_manual(job['company'], job['title'], job['raw_text'],
                                  job['location'], job['url'], '101')
     assert result == jid and core.get_job(conn, jid)['req_id'] == '101'
+
+
+@pytest.mark.parametrize('interval,amount', [('week', 3000), ('daily', 600)])
+def test_board_pay_annualizes_short_periods(interval, amount):
+    assert discover._board_pay(amount, amount, interval, '', '')['comp_max'] == 156000
+
+
+@pytest.mark.parametrize('title', ['Perception Engineer – New Grad', 'Senior Perception Engineer'])
+def test_title_keeps_known_seniority_modifiers(title):
+    assert discover.matches_targets({'title': title}, {'titles': ['Perception Engineer']})[0]
+
+
+def test_partial_board_confirms_each_missing_job_before_closing(env, monkeypatch):
+    conn = core.connect()
+    jobs = [greenhouse(i, 'Boston') for i in (101, 102, 103)]
+    _, still_live, gone = discover.upsert_jobs(conn, jobs, {}, parse=False)
+    monkeypatch.setattr(core, 'load_companies', lambda: [{'ats': 'greenhouse', 'slug': 'acme'}])
+    monkeypatch.setattr(discover, 'fetch_board', lambda *args: [])
+    discover.poll_boards(conn, {})
+    assert all(row['active'] for row in discover.active_postings(conn))
+    assert len(discover.active_postings(conn)) == 3
+    monkeypatch.setattr(discover, 'fetch_board', lambda *args: jobs[:1])
+    monkeypatch.setattr(discover, 'fetch_by_url', lambda url: jobs[1] if url.endswith('102') else None)
+    discover.poll_boards(conn, {})
+    assert core.get_job(conn, still_live)['active']
+    assert core.get_job(conn, gone)['status'] == 'closed'
+
+
+def test_replace_pay_as_a_range_and_keep_fit_for_layout_changes(env):
+    conn = core.connect()
+    job = greenhouse(101, 'Boston') | {'comp_min': 160000, 'comp_max': 200000}
+    [jid] = discover.upsert_jobs(conn, [job], {}, parse=False)
+    conn.execute("INSERT INTO fit(job_id,score,decision) VALUES (?,85,'shortlist')", (jid,))
+    core.set_status(conn, jid, 'shortlisted')
+    update = job | {'comp_min': None, 'comp_max': 120000, 'raw_text': 'Engineer   in\n Boston'}
+    discover.upsert_jobs(conn, [update], {}, parse=False)
+    row = core.get_job(conn, jid)
+    assert (row['comp_min'], row['comp_max'], row['status']) == (None, 120000, 'shortlisted')
+    assert conn.execute('SELECT score FROM fit WHERE job_id=?', (jid,)).fetchone()[0] == 85

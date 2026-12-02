@@ -75,8 +75,9 @@ def test_daily_run_continues_after_expected_stage_failure(env, monkeypatch):
     calls = []
     monkeypatch.setattr(run_daily.fit, 'run', lambda: calls.append('fit') or [])
     monkeypatch.setattr(run_daily.tracker, 'daily_log', lambda *a: 'done')
-    run_daily.main(['--no-packets'])
-    assert calls == ['fit']
+    with pytest.raises(SystemExit) as failed:
+        run_daily.main(['--no-packets'])
+    assert failed.value.code == 1 and calls == ['fit']
 
 
 def test_web_search_logs_its_token_usage(api, monkeypatch):

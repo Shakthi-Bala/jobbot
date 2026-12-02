@@ -65,12 +65,14 @@ def mentions(keyword: str, text: str, equivalents: bool = False) -> bool:
                              text.lower()) is not None
         return re.search(rf"(?<![\w+#]){re.escape(kw.lower())}(?![\w+#])", text.lower()) is not None
     hay = _norm(text)
-    hay_compact = hay.replace(" ", "")
     key = core.normalize(kw)
-    variants = [kw] + FORMAT_VARIANTS.get(key, []) + (EQUIVALENTS.get(key, []) if equivalents else [])
+    canonical = next((name for name, values in FORMAT_VARIANTS.items() if key in values), key)
+    variants = [kw, canonical] + FORMAT_VARIANTS.get(canonical, [])
+    if equivalents:
+        variants += EQUIVALENTS.get(canonical, [])
     for variant in variants:
         v = core.normalize(variant)
-        if v and (f" {v} " in hay or (len(v) > 4 and v.replace(" ", "") in hay_compact)):
+        if v and (f" {v} " in hay or (" " in v and f" {v.replace(' ', '')} " in hay)):
             return True
     return False
 

@@ -39,3 +39,9 @@ def test_degree_and_merger_labels_are_not_funding(suffix):
 
 def test_a_stipend_alone_is_not_base_salary():
     assert core.parse_pay_text('$2,000-$3,000 per month housing stipend') is None
+
+
+def test_text_pay_does_not_promote_benefits_and_understands_thousands():
+    assert core.parse_pay_text('Base $150k–$200k. Perks: $50–$100 gift card.') == (150000, 200000)
+    assert core.parse_pay_text('Base pay $150–200 thousand') == (150000, 200000)
+    assert core.parse_pay_text('Base pay USD 150.000–200.000') == (150000, 200000)
