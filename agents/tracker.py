@@ -5,7 +5,7 @@ Daily log, follow-ups, outcomes, and the weekly funnel report.
 from __future__ import annotations
 
 import json
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 from . import core
@@ -194,7 +194,8 @@ def applications(conn) -> list[dict]:
         first_reply = next((a["at"] for a in acts if a["action"] in REPLY), None)
         days = None
         if first_reply:
-            days = (datetime.fromisoformat(first_reply) - datetime.fromisoformat(r["applied_at"])).days
+            # Backdated applications store a plain date; compare calendar days only.
+            days = (date.fromisoformat(first_reply[:10]) - date.fromisoformat(r["applied_at"][:10])).days
         out.append({"id": r["id"], "title": r["title"], "source": r["source"] or "unknown",
                     "pay": core.pay_band(r["comp_max"]),
                     "version": r["resume_family"] or versions.classify(r["title"], r["raw_text"] or "")["family"],

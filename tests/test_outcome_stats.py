@@ -41,3 +41,11 @@ def test_rates_by_source_pay_and_version(env):
 
 def test_no_applications(env):
     assert "No applications recorded yet" in "\n".join(tracker.outcome_stats(core.connect(), {}))
+
+
+def test_backdated_application_with_timestamped_reply(env):
+    conn = core.connect()
+    jid = _job(conn, "Perception Engineer", "manual", None)
+    _act(conn, jid, "applied", "2026-11-01")                     # date from the spreadsheet
+    _act(conn, jid, "responded", "2026-11-04T09:00:00+00:00")
+    assert tracker.applications(conn)[0]["days_to_reply"] == 3
