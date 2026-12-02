@@ -21,7 +21,11 @@
     python jobbot.py tasks [--check]           manual mode: pending assistant tasks
     python jobbot.py master [--draft] [--family F]   master resume; F = perception|rl|robotics_swe|ml
     python jobbot.py sheet                     refresh data/applications.xlsx (keeps your Applied?/Notes)
-    python jobbot.py privacy [--install-hook]  refuse to push if tracked files contain your personal details
+    python jobbot.py privacy [--install-hook]  refuse to commit/push if tracked files contain your personal details
+    python jobbot.py migrate-private [--dry-run]   move personal files out of this checkout
+
+Personal files live outside the checkout in ~/jobbot-data (override with JOBBOT_HOME);
+data/... and out/... below are inside that folder.
 
 Manual mode (models.yaml `mode: manual`) uses no API key: each AI step is written to
 out/tasks/<key>.task.md, your coding assistant writes <key>.answer.json, and you
@@ -39,17 +43,29 @@ from agents import core
 
 
 def cmd_init(_):
+    from agents import privacy
+    left = privacy.layout_problems()
+    if left:
+        raise core.JobbotError('; '.join(left))
+    core.ensure_private()
     core.connect().close()
-    models = core.ROOT / 'models.yaml'
+    models = core.PRIVATE / 'models.yaml'
     if not models.exists():
         shutil.copy(core.ROOT / 'models.example.yaml', models)
-    for name in ("profile", "answers_bank"):
-        src, dst = core.DATA / f"{name}.example.yaml", core.DATA / f"{name}.yaml"
+    for name, example in (("profile", "profile.example"), ("answers_bank", "answers_bank.example"),
+                          ("companies", "companies")):
+        src, dst = core.REPO_DATA / f"{example}.yaml", core.DATA / f"{name}.yaml"
         if not dst.exists():
             shutil.copy(src, dst)
-            print(f"created {dst.relative_to(core.ROOT)} from the example; fill it in")
-    core.OUT.mkdir(exist_ok=True)
-    print(f"tracker ready at {core.DB_PATH.relative_to(core.ROOT)}")
+            print(f"created {core.display(dst)} from the example; fill it in")
+    print(f"private folder: {core.PRIVATE} (outside git; only you can read it)")
+    print(f"tracker ready at {core.display(core.DB_PATH)}")
+
+
+def cmd_migrate_private(a):
+    from agents import migrate
+    r = migrate.run(dry_run=a.dry_run)
+    print(f"{'would move' if a.dry_run else 'moved'} {r['moved']} private file(s) to {r['to']}")
 
 
 def cmd_demo(_):
@@ -68,7 +84,7 @@ def cmd_discover(a):
 def cmd_gmail_auth(_):
     from agents import discover
     if discover.gmail_credentials(interactive=True) is None:
-        raise core.JobbotError('Add your read-only OAuth client to data/credentials.json first')
+        raise core.JobbotError(f'Add your read-only OAuth client to {core.DATA / "credentials.json"} first')
     print('Gmail authorization saved; discovery can now read existing job alerts')
 
 
@@ -127,7 +143,7 @@ def cmd_outreach(a):
 def cmd_approve(a):
     from agents import bank
     r = bank.promote(a.job_id)
-    print(f"{a.job_id}: {r['added']} bullet(s) added to {r['path'].relative_to(core.ROOT)}, "
+    print(f"{a.job_id}: {r['added']} bullet(s) added to {core.display(r['path'])}, "
           f"{r['already_present']} already there. New drafts start from this wording.")
 
 
@@ -191,7 +207,7 @@ def _print_jobs(ids):
 def _pending_note():
     n = len(core.pending_tasks())
     if n:
-        print(f"\n{n} AI step(s) waiting for your coding assistant in out/tasks/ "
+        print(f"\n{n} AI step(s) waiting for your coding assistant in {core.tasks_dir()} "
               "(answer them with your coding assistant, then re-run this command)")
 
 
@@ -222,7 +238,7 @@ def cmd_ingest(a):
 def cmd_master(a):
     from agents import master
     if a.draft:
-        print(f"wrote {master.draft().relative_to(core.ROOT)}")
+        print(f"wrote {core.display(master.draft())}")
     families = list(master.FAMILIES) if a.family == "all" else [a.family]
     for fam in families:
         r = master.render(None if fam == "full" else fam)
@@ -235,7 +251,7 @@ def cmd_master(a):
 def cmd_sheet(_):
     from agents import sheet
     r = sheet.build()
-    print(f"{r['rows']} job(s) -> {r['path'].relative_to(core.ROOT)}")
+    print(f"{r['rows']} job(s) -> {core.display(r['path'])}")
     for jid in r["recorded_applied"]:
         print(f"  recorded as applied (from the sheet): {jid}")
     for jid, message in r.get('errors', {}).items():
@@ -245,8 +261,12 @@ def cmd_sheet(_):
 def cmd_privacy(a):
     from agents import privacy
     if a.install_hook:
-        print(f"installed {privacy.install_hook()}: every `git push` now runs the scan")
-    problems = privacy.scan_push(sys.stdin.read()) if a.push else privacy.run()
+        for hook in privacy.install_hook():
+            print(f"installed {hook}")
+        print("every `git commit` and `git push` now runs the scan")
+        return
+    problems = (privacy.scan_push(sys.stdin.read()) if a.push else
+                privacy.scan_staged() if a.staged else privacy.run())
     for p in problems:
         print("  -", p)
     print("no personal details in tracked files" if not problems
@@ -274,7 +294,7 @@ def cmd_tasks(a):
     if not pending:
         print("no pending tasks")
     for t in pending:
-        print(f"{t.relative_to(core.ROOT)}  {t.read_text().splitlines()[0][2:]}")
+        print(f"{core.display(t)}  {t.read_text().splitlines()[0][2:]}")
 
 
 def cmd_weekly(_):
@@ -339,8 +359,11 @@ def main(argv=None):
     s.add_argument("--family", default="full",
                    choices=["full", "all", "perception", "rl", "robotics_swe", "ml"])
     s = sub.add_parser("privacy"); s.set_defaults(fn=cmd_privacy)
-    s.add_argument("--install-hook", action="store_true", help="scan before every git push")
+    s.add_argument("--install-hook", action="store_true", help="scan before every git commit and push")
     s.add_argument('--push', action='store_true', help='scan outgoing commits from pre-push stdin')
+    s.add_argument('--staged', action='store_true', help='scan staged files (pre-commit hook)')
+    s = sub.add_parser('migrate-private', help='move personal files out of the code checkout')
+    s.set_defaults(fn=cmd_migrate_private); s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser("tasks"); s.set_defaults(fn=cmd_tasks)
     s.add_argument("--check", action="store_true")
 
@@ -349,7 +372,7 @@ def main(argv=None):
         a.fn(a)
     except core.ManualTaskPending as e:
         command = shlex.join(['python', 'jobbot.py', *(sys.argv[1:] if argv is None else argv)])
-        print(f"{e}\nAnswer the pending tasks in out/tasks with your coding assistant, "
+        print(f"{e}\nAnswer the pending tasks in {core.tasks_dir()} with your coding assistant, "
               f"then re-run: {command}")
         _pending_note()
         sys.exit(3)

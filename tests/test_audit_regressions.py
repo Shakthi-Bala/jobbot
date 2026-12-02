@@ -151,9 +151,9 @@ def test_document_versions_retain_their_bytes(job, tmp_path):
     assert second != first
     rows = conn.execute('SELECT * FROM documents ORDER BY version').fetchall()
     assert [r['version'] for r in rows] == [1, 2]
-    assert [(core.ROOT / r['path']).read_bytes() for r in rows] == [b'version one', b'version two']
+    assert [(core.private_path(r['path'])).read_bytes() for r in rows] == [b'version one', b'version two']
     for row in rows:
-        assert core.sha256_file(core.ROOT / row['path']) == row['sha256']
+        assert core.sha256_file(core.private_path(row['path'])) == row['sha256']
     assert core.record_document(conn, job['id'], 'resume', path) == second
 
 
@@ -176,7 +176,7 @@ def test_tampered_document_cannot_be_recorded_as_submitted(packet):
     jid = json.loads((packet / 'meta.json').read_text())['job_id']
     doc_id = core.record_document(conn, jid, 'resume', packet / 'resume.pdf')
     row = conn.execute('SELECT path FROM documents WHERE id=?', (doc_id,)).fetchone()
-    (core.ROOT / row['path']).write_bytes(b'changed bytes')
+    core.private_path(row['path']).write_bytes(b'changed bytes')
     with pytest.raises(core.JobbotError, match='missing or changed'):
         tracker.mark_applied(jid)
     assert conn.execute('SELECT COUNT(*) FROM actions').fetchone()[0] == 0

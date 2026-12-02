@@ -29,13 +29,14 @@ MAX_BYTES = 2_000_000
 HOOK = """#!/bin/sh
 # Installed by `python jobbot.py privacy --install-hook`.
 cd "$(git rev-parse --show-toplevel)" || exit 1
-__PYTHON__ jobbot.py privacy --push || {
-  echo "push refused: privacy check failed (see above)" >&2
+__HOME____PYTHON__ jobbot.py privacy __MODE__ || {
+  echo "__ACTION__ refused: privacy check failed (see above)" >&2
   exit 1
 }
 """
+HOOKS = {'pre-push': ('--push', 'push'), 'pre-commit': ('--staged', 'commit')}
 ASSET_MANIFEST = 'docs/assets/public-assets.json'
-PRIVATE_PATHS = ('.env', 'data/profile.yaml', 'data/answers_bank.yaml', 'data/credentials.json',
+PRIVATE_PATHS = ('.env', 'models.yaml', 'data/companies.old.yaml', 'data/profile.yaml', 'data/answers_bank.yaml', 'data/credentials.json',
                  'data/token.json', 'data/tracker.db', 'data/master_resume.yaml',
                  'data/approved_bullets.yaml', 'data/decisions.tsv', 'data/daily_log.md',
                  'data/weekly_review.md', 'data/run.log', 'data/applications.xlsx',
@@ -154,7 +155,7 @@ def public_repository(root: Path) -> str:
 
 
 def configured_secrets() -> list[bytes]:
-    path = core.DATA.parent / '.env'
+    path = core.PRIVATE / '.env'
     values = []
     if path.exists():
         for line in path.read_text().splitlines():
@@ -247,16 +248,65 @@ def scan(files: list[Path], ids: dict[str, str], root: Path | None = None) -> li
     return problems
 
 
+def profile_ids(root: Path | None = None) -> dict[str, str]:
+    """Identifiers from your private profile, plus any copy still left inside the checkout."""
+    root = root or core.ROOT
+    ids: dict[str, str] = {}
+    for path in (core.DATA / 'profile.yaml', root / 'data/profile.yaml'):
+        if path.exists():
+            ids.update(identifiers(core.load_yaml(path, default={})))
+    return ids
+
+
+def layout_problems(root: Path | None = None) -> list[str]:
+    """Private files belong outside every git repository, including this one."""
+    root = root or core.ROOT
+    problems = []
+    if core.PRIVATE != root:
+        private = core.PRIVATE.resolve()
+        if private.is_relative_to(root.resolve()):
+            problems.append(f'private folder {private} is inside the code checkout; set JOBBOT_HOME elsewhere')
+        elif private.exists() and subprocess.run(
+                ['git', 'rev-parse', '--is-inside-work-tree'], cwd=private,
+                capture_output=True, text=True).stdout.strip() == 'true':
+            problems.append(f'private folder {private} is inside a git repository; move it out')
+        left = [name for name in PRIVATE_PATHS if (root / name).exists()]
+        if left:
+            problems.append('private files still inside the checkout (run `python jobbot.py '
+                            'migrate-private`): ' + ', '.join(left))
+    return problems
+
+
+def _require_ids(ids: dict[str, str]) -> list[str]:
+    # A hook without a profile cannot recognise your details: refuse rather than pass blind.
+    return [] if ids else [f'no profile found at {core.DATA / "profile.yaml"}; cannot check for '
+                           'personal details (set JOBBOT_HOME if your data lives elsewhere)']
+
+
 def run(root: Path | None = None) -> list[str]:
     root = root or core.ROOT
-    ids = identifiers(core.load_profile()) if (core.DATA / 'profile.yaml').exists() else {}
-    return scan(tracked_files(root), ids, root)
+    ids = profile_ids(root)
+    return layout_problems(root) + scan(tracked_files(root), ids, root)
+
+
+def scan_staged(root: Path | None = None) -> list[str]:
+    """Inspect the blobs about to be committed (pre-commit hook)."""
+    root = root or core.ROOT
+    ids = profile_ids(root)
+    problems = _require_ids(ids)
+    assets = approved_assets(root)
+    repository, secrets = public_repository(root), configured_secrets()
+    paths = _git(root, 'diff', '--cached', '--name-only', '-z', '--diff-filter=ACMRT').split('\0')
+    for path in filter(None, paths):
+        problems.extend(inspect_blob(_git_bytes(root, 'show', f':{path}'), path, ids,
+                                     assets, secrets, repository))
+    return problems
 
 
 def scan_push(updates: str, root: Path | None = None) -> list[str]:
     """Inspect committed blobs in every outgoing commit, independent of worktree."""
     root = root or core.ROOT
-    ids = identifiers(core.load_profile()) if (core.DATA / 'profile.yaml').exists() else {}
+    ids = profile_ids(root)
     commits = set()
     for line in updates.splitlines():
         fields = line.split()
@@ -276,7 +326,7 @@ def scan_push(updates: str, root: Path | None = None) -> list[str]:
             else:
                 args += ['--not', remote]
         commits.update(_git(root, *args).splitlines())
-    seen, problems = set(), []
+    seen, problems = set(), _require_ids(ids) if commits else []
     repository, secrets = public_repository(root), configured_secrets()
     for commit in sorted(commits):
         assets = approved_assets(root, commit)
@@ -299,12 +349,18 @@ def scan_push(updates: str, root: Path | None = None) -> list[str]:
     return problems
 
 
-def install_hook(root: Path | None = None) -> Path:
+def install_hook(root: Path | None = None) -> list[Path]:
+    """Scan staged files before every commit and outgoing commits before every push."""
     root = root or core.ROOT
-    hook = (root / _git(root, "rev-parse", "--git-path", "hooks/pre-push").strip()).resolve()
-    if hook.exists() and "jobbot.py privacy" not in hook.read_text():
-        raise core.JobbotError(f"{hook} already exists; add `python3 jobbot.py privacy` to it by hand")
-    hook.parent.mkdir(parents=True, exist_ok=True)
-    hook.write_text(HOOK.replace('__PYTHON__', shlex.quote(sys.executable)))
-    hook.chmod(0o755)
-    return hook
+    home = f"JOBBOT_HOME={shlex.quote(os.environ['JOBBOT_HOME'])} " if os.environ.get('JOBBOT_HOME') else ''
+    installed = []
+    for name, (mode, action) in HOOKS.items():
+        hook = (root / _git(root, "rev-parse", "--git-path", f"hooks/{name}").strip()).resolve()
+        if hook.exists() and "jobbot.py privacy" not in hook.read_text():
+            raise core.JobbotError(f"{hook} already exists; add `python3 jobbot.py privacy {mode}` to it by hand")
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text(HOOK.replace('__PYTHON__', shlex.quote(sys.executable)).replace('__MODE__', mode)
+                        .replace('__ACTION__', action).replace('__HOME__', home))
+        hook.chmod(0o755)
+        installed.append(hook)
+    return installed

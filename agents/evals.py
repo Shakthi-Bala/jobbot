@@ -18,7 +18,7 @@ from pathlib import Path
 from . import core
 from .schemas import BlindVerdict
 
-EVALS = core.DATA / "evals"
+EVALS = core.REPO_DATA / "evals"
 
 
 def validate_label(label: str) -> None:

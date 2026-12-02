@@ -68,9 +68,11 @@ def test_scan_runs_on_tracked_files_only_and_hook_installs(env, tmp_path, monkey
     (repo / "untracked.md").write_text("alex@example.com\n")
     subprocess.run(["git", "add", "tracked.md"], cwd=repo, check=True)
     assert privacy.run(repo) == ["tracked.md:1 contains your name"]
-    hook = privacy.install_hook(repo)
-    assert "jobbot.py privacy" in hook.read_text() and hook.stat().st_mode & 0o111
-    assert privacy.install_hook(repo) == hook                # idempotent
+    hooks = privacy.install_hook(repo)
+    assert [h.name for h in hooks] == ["pre-push", "pre-commit"]
+    for hook in hooks:
+        assert "jobbot.py privacy" in hook.read_text() and hook.stat().st_mode & 0o111
+    assert privacy.install_hook(repo) == hooks               # idempotent
     hook.write_text("#!/bin/sh\necho mine\n")
     with pytest.raises(core.JobbotError):
         privacy.install_hook(repo)                           # never overwrite someone else's hook

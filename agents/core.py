@@ -21,8 +21,25 @@ from typing import Any, Iterable, TypeVar
 import yaml
 
 ROOT = Path(os.environ.get("JOBBOT_ROOT", Path(__file__).resolve().parent.parent))
-DATA = ROOT / "data"
-OUT = ROOT / "out"
+
+
+def _private_root() -> Path:
+    """Where personal files live: outside the code checkout, so git can never see them.
+
+    JOBBOT_HOME wins. A sandbox that sets only JOBBOT_ROOT (demo, evals) keeps its files
+    inside that sandbox. Everyone else gets ~/jobbot-data.
+    """
+    if os.environ.get("JOBBOT_HOME"):
+        return Path(os.environ["JOBBOT_HOME"]).expanduser().resolve()
+    if os.environ.get("JOBBOT_ROOT"):
+        return ROOT
+    return Path.home() / "jobbot-data"
+
+
+PRIVATE = _private_root()
+DATA = PRIVATE / "data"          # profile, answers, tracker, logs: personal
+OUT = PRIVATE / "out"            # packets, tasks, archived documents: personal
+REPO_DATA = ROOT / "data"        # tracked examples, demo fixtures, eval cases: public
 SKILLS = ROOT / "skills"
 PRINCIPLES = ROOT / "principles"
 TEMPLATES = ROOT / "templates"
@@ -62,7 +79,31 @@ class ManualTaskPending(JobbotError):
 
     def __init__(self, key: str, path: Path):
         self.key, self.path = key, path
-        super().__init__(f"waiting for a task answer: {path.relative_to(ROOT) if path.is_relative_to(ROOT) else path}")
+        super().__init__(f"waiting for a task answer: {display(path)}")
+
+
+def display(path: Path) -> str:
+    """A short path for messages: relative inside the checkout, absolute elsewhere."""
+    path = Path(path)
+    return path.relative_to(ROOT).as_posix() if path.is_absolute() and path.is_relative_to(ROOT) else str(path)
+
+
+def ensure_private() -> Path:
+    """Create the private folder readable only by you."""
+    for folder in (PRIVATE, DATA, OUT):
+        folder.mkdir(parents=True, exist_ok=True)
+    if PRIVATE != ROOT:
+        os.chmod(PRIVATE, 0o700)
+    return PRIVATE
+
+
+def private_path(stored: str | Path) -> Path:
+    """Resolve a path recorded in the tracker; relative ones live in the private folder."""
+    path = Path(stored)
+    if path.is_absolute():
+        return path
+    found = PRIVATE / path
+    return found if found.exists() or not (ROOT / path).exists() else ROOT / path
 
 
 def write_private(path: Path, text: str) -> None:
@@ -93,7 +134,7 @@ def load_yaml(path: Path, default: Any = None) -> Any:
     if not path.exists():
         if default is not None:
             return default
-        raise JobbotError(f"Missing {path.relative_to(ROOT)}")
+        raise JobbotError(f"Missing {display(path)}")
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f) or default
 
@@ -102,8 +143,9 @@ def load_profile() -> dict:
     path = DATA / "profile.yaml"
     if not path.exists():
         raise JobbotError(
-            "data/profile.yaml not found. Copy data/profile.example.yaml to "
-            "data/profile.yaml and fill it in (see docs/configuration.md)."
+            f"{display(path)} not found. Run `python jobbot.py init` and fill it in "
+            "(see docs/configuration.md). If your data is still inside the code folder, "
+            "run `python jobbot.py migrate-private`."
         )
     profile = load_yaml(path)
     profile.setdefault("facts", [])
@@ -118,7 +160,8 @@ def load_answers_bank() -> dict:
 
 
 def load_companies() -> list[dict]:
-    data = load_yaml(DATA / "companies.yaml", default={"companies": []})
+    path = DATA / "companies.yaml"
+    data = load_yaml(path if path.exists() else REPO_DATA / "companies.yaml", default={"companies": []})
     return data.get("companies", []) or []
 
 
@@ -149,7 +192,7 @@ def reviewer_models() -> list[dict]:
 
 
 def model_config() -> dict:
-    path = ROOT / 'models.yaml'
+    path = PRIVATE / 'models.yaml'
     return load_yaml(path if path.exists() else ROOT / 'models.example.yaml', default={})
 
 
@@ -210,6 +253,8 @@ def untrusted(label: str, text: str) -> str:
 
 def connect(path: Path | None = None) -> sqlite3.Connection:
     path = path or DB_PATH
+    if path == DB_PATH:
+        ensure_private()
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
@@ -293,7 +338,7 @@ def record_document(conn, job_id: str, kind: str, path: Path) -> int:
         shutil.copyfile(path, archived)
     elif sha256_file(archived) != digest:
         raise JobbotError(f"Document archive is damaged: {archived.name}")
-    rel = str(archived.relative_to(ROOT)) if archived.is_relative_to(ROOT) else str(archived)
+    rel = str(archived.relative_to(PRIVATE)) if archived.is_relative_to(PRIVATE) else str(archived)
     last = conn.execute(
         "SELECT id, version, sha256 FROM documents WHERE job_id=? AND kind=? "
         "ORDER BY version DESC, id DESC LIMIT 1", (job_id, kind),
