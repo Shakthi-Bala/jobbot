@@ -93,7 +93,7 @@ def create(to: Path | None = None, recipient: str | None = None,
             return None if name.startswith(".private-") or (db and in_data and name in live_db) else t
         try:
             with tarfile.open(fileobj=proc.stdin, mode="w|gz") as tar:
-                tar.add(core.PRIVATE, arcname=core.PRIVATE.name, filter=keep)
+                _add_tree(tar, keep)
                 if db:   # a consistent copy, even while the dashboard or a run is writing
                     tar.add(db, arcname=f"{core.PRIVATE.name}/{core.DB_PATH.relative_to(core.PRIVATE)}")
             proc.stdin.close()
@@ -117,6 +117,21 @@ def create(to: Path | None = None, recipient: str | None = None,
     partial.rename(out)
     core.log_decision("backup", None, "created", out.name)
     return out
+
+
+def _add_tree(tar, keep) -> None:
+    """Add the private folder file by file; a lock or journal file that vanishes mid-walk is
+    skipped (logged) instead of aborting the backup."""
+    for dirpath, dirnames, filenames in os.walk(core.PRIVATE):
+        dirnames.sort()
+        here = Path(dirpath)
+        for name in [None, *sorted(filenames)]:
+            path = here if name is None else here / name
+            arcname = str(Path(core.PRIVATE.name) / path.relative_to(core.PRIVATE))
+            try:
+                tar.add(path, arcname=arcname, recursive=False, filter=keep)
+            except FileNotFoundError:
+                core.log_decision("backup", None, "skipped_vanished", arcname)
 
 
 def _snapshot(target: Path) -> Path | None:

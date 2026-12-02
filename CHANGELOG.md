@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Backups are atomic: encryption writes a `.partial` file renamed only on success, any failure or interrupt removes it, files that vanish mid-walk (locks, journals) are skipped and logged, and `tracker.db` is archived from an SQLite online-backup snapshot so concurrent writes cannot corrupt the copy.
 - A posting that closes and comes back unchanged returns to its previous stage with its fit kept (recorded in an `auto_closed` action), and a reopened changed posting you had skipped stays skipped. Board polls now deactivate every row whose public URL is on the polled board, whichever source found it, plus the board's own career-site (`?gh_jid=`) rows, which were previously never deactivated.
 - Harden unattended runs: `run_daily.py` holds a lock so a scheduled and a manual run cannot interleave, an unexpected crash in one stage is logged and the other stages still run (exit code 2 afterwards), one malformed job no longer stops `fit` on the backlog, and tracker connections wait up to 30 s for a busy database instead of failing.
 - Add encrypted backups (`python jobbot.py backup [--to DIR] [--recipient KEY | --passphrase-file F] [--verify]`): tar is streamed into gpg or age, never written in plaintext, output mode 600, destinations inside the checkout, the private folder or a git repository refused. `doctor` now warns about unencrypted archives and data copies in the backup folder, missing or month-old backups, and stray copies of private jobbot files in Downloads, Desktop or Documents.
