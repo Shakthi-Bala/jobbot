@@ -64,3 +64,14 @@ def test_requirements_parsing(tmp_path):
 def test_tracker_counts(env):
     core.connect().close()
     assert doctor.tracker()[0][0] == doctor.OK
+
+
+def test_outdated_pre_push_hook_warns(tmp_path):
+    import subprocess
+    from agents import privacy
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    privacy.install_hook(tmp_path)
+    assert all(level == doctor.OK for level, *_ in doctor.hooks(tmp_path))
+    hook = tmp_path / ".git/hooks/pre-push"
+    hook.write_text(hook.read_text().replace(' --remote "$1"', ""))
+    assert any(level == doctor.WARN and "outdated" in msg for level, _, msg in doctor.hooks(tmp_path))

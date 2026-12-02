@@ -195,6 +195,9 @@ def hooks(root: Path | None = None) -> list[tuple[str, str, str]]:
         elif not os.access(hook, os.X_OK):
             out.append((FAIL, "hooks", f"{name} hook is not executable (chmod +x {hook})"))
         else:
+            if name == "pre-push" and "--remote" not in hook.read_text(errors="replace"):
+                out.append((WARN, "hooks", "pre-push hook is outdated: pushing a new branch or tag rescans "
+                                           "published history; re-run python jobbot.py privacy --install-hook"))
             m = re.search(r"(\S+python[\w.]*)\s+jobbot\.py", hook.read_text())
             exe = m.group(1).strip("'\"") if m else ""
             if exe and exe.startswith("/") and not Path(exe).exists():

@@ -150,3 +150,25 @@ def test_forced_notes_archive_is_blocked_without_profile(repo, monkeypatch):
     head = commit(repo, 'forced notes archive')
     findings = privacy.scan_push(update(head), repo)
     assert any('data/applications.edits.json: private file' in line for line in findings)
+
+
+def test_new_tag_skips_history_the_remote_already_has(repo):
+    (repo / '.env').write_text('PASSWORD=private')
+    old = commit(repo, 'leak already published')
+    (repo / '.env').unlink()
+    clean = commit(repo, 'remove it')
+    git(repo, 'remote', 'add', 'origin', 'https://example.invalid/repo.git')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', clean)   # origin already has both
+    (repo / 'notes.txt').write_text('release notes')
+    head = commit(repo, 'new work')
+    tag = f'refs/tags/v1 {head} refs/tags/v1 {"0" * 40}\n'
+    assert privacy.scan_push(tag, repo, remote_name='origin') == []
+    # without a configured remote name (or with a URL) everything is scanned, as before
+    for name in (None, 'https://example.invalid/repo.git', 'upstream', 'orig*'):
+        assert any('.env' in line for line in privacy.scan_push(tag, repo, remote_name=name))
+    # an unpublished leak on the new ref is still caught
+    (repo / '.env').write_text('PASSWORD=private')
+    leak = commit(repo, 'new leak')
+    tag = f'refs/tags/v2 {leak} refs/tags/v2 {"0" * 40}\n'
+    found = privacy.scan_push(tag, repo, remote_name='origin')
+    assert found and all(line.startswith(leak[:12]) for line in found)

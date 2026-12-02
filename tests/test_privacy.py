@@ -73,6 +73,7 @@ def test_scan_runs_on_tracked_files_only_and_hook_installs(env, tmp_path, monkey
     for hook in hooks:
         assert "jobbot.py privacy" in hook.read_text() and hook.stat().st_mode & 0o111
     assert privacy.install_hook(repo) == hooks               # idempotent
+    assert '--push --remote "$1"' in (repo / '.git/hooks/pre-push').read_text()
     hook.write_text("#!/bin/sh\necho mine\n")
     with pytest.raises(core.JobbotError):
         privacy.install_hook(repo)                           # never overwrite someone else's hook

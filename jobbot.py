@@ -446,7 +446,7 @@ def cmd_privacy(a):
             print(f"installed {hook}")
         print("every `git commit` and `git push` now runs the scan")
         return
-    problems = (privacy.scan_push(sys.stdin.read()) if a.push else
+    problems = (privacy.scan_push(sys.stdin.read(), remote_name=a.remote) if a.push else
                 privacy.scan_staged() if a.staged else privacy.run())
     for p in problems:
         print("  -", p)
@@ -564,6 +564,7 @@ def main(argv=None):
     s = sub.add_parser("privacy"); s.set_defaults(fn=cmd_privacy)
     s.add_argument("--install-hook", action="store_true", help="scan before every git commit and push")
     s.add_argument('--push', action='store_true', help='scan outgoing commits from pre-push stdin')
+    s.add_argument('--remote', help='with --push: remote name (the pre-push hook passes it)')
     s.add_argument('--staged', action='store_true', help='scan staged files (pre-commit hook)')
     s = sub.add_parser("backup", help="encrypted backup of the private folder (gpg or age)")
     s.set_defaults(fn=cmd_backup); s.add_argument("--to"); s.add_argument("--recipient")
