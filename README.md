@@ -18,7 +18,7 @@ jobbot is a Python toolkit for finding relevant roles, assessing fit, drafting t
 
 | Capability | What you get |
 | --- | --- |
-| Job discovery | Greenhouse, Lever, and Ashby boards, manually supplied descriptions, and supported posting URLs. |
+| Job discovery | Greenhouse, Lever, and Ashby boards, the SimplifyJobs new-grad and internship lists, manually supplied descriptions, and supported posting URLs. |
 | Fit assessment | Strengths, gaps, quoted restrictions, and unresolved eligibility questions. |
 | Application writing | A tailored résumé, a cover letter when requested or configured, and draft application answers. |
 | Evidence checks | Fact references, metric consistency, required content, PDF extraction, page limits, and layout checks. |

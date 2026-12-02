@@ -240,12 +240,61 @@ def matches_targets(job: dict, targets: dict) -> tuple[bool, str]:
         return False, "title does not match any target title or keyword"
     locations = targets.get("locations", [])
     if locations and job.get("location"):
-        loc = job["location"].lower()
-        wanted = {l.split(",")[0].strip().lower() for l in locations}
-        remote_ok = any("remote" in l.lower() for l in locations)
-        if not (any(w and w in loc for w in wanted) or (remote_ok and "remote" in loc)):
+        if not any(location_matches(job["location"], wanted) for wanted in locations):
             return False, f"location {job['location']!r} not in targets"
     return True, "matches targets"
+
+
+US_STATES = {
+    "al": "alabama", "ak": "alaska", "az": "arizona", "ar": "arkansas", "ca": "california",
+    "co": "colorado", "ct": "connecticut", "de": "delaware", "dc": "district of columbia",
+    "fl": "florida", "ga": "georgia", "hi": "hawaii", "id": "idaho", "il": "illinois",
+    "in": "indiana", "ia": "iowa", "ks": "kansas", "ky": "kentucky", "la": "louisiana",
+    "me": "maine", "md": "maryland", "ma": "massachusetts", "mi": "michigan", "mn": "minnesota",
+    "ms": "mississippi", "mo": "missouri", "mt": "montana", "ne": "nebraska", "nv": "nevada",
+    "nh": "new hampshire", "nj": "new jersey", "nm": "new mexico", "ny": "new york",
+    "nc": "north carolina", "nd": "north dakota", "oh": "ohio", "ok": "oklahoma", "or": "oregon",
+    "pa": "pennsylvania", "ri": "rhode island", "sc": "south carolina", "sd": "south dakota",
+    "tn": "tennessee", "tx": "texas", "ut": "utah", "vt": "vermont", "va": "virginia",
+    "wa": "washington", "wv": "west virginia", "wi": "wisconsin", "wy": "wyoming",
+}
+US_WORDS = {"us", "usa", "united states", "united states of america", "us only"}
+
+
+def _place(text: str) -> str:
+    """'U.S.' -> 'us', ' - Texas ' -> 'texas'."""
+    text = re.sub(r"[()\-:]", " ", text.lower().replace(".", ""))
+    return " ".join(text.replace(" in ", " ").split()).removeprefix("in ")
+
+
+def _among(place: str, allowed: set[str]) -> bool:
+    return any(place == a or place.startswith(a + " ") for a in allowed)
+
+
+def location_matches(location: str, wanted: str) -> bool:
+    """Is one target location ('Boston, MA', 'Remote US') among a posting's locations?
+
+    A city counts unless the posting places it in another state or country, so
+    'Cambridge, MA' does not match 'Cambridge, UK'; 'Remote US' does not match 'Remote in Canada'.
+    """
+    loc, wanted = location.lower(), wanted.strip().lower()
+    if "remote" in wanted:
+        qualifier = _place(wanted.replace("remote", ""))
+        for m in re.finditer(r"\bremote\b([^;|,]*)", loc):
+            rest = _place(m.group(1))
+            if not qualifier or not rest or _among(rest, US_WORDS if qualifier in US_WORDS else {qualifier}):
+                return True
+        return False
+    city, _, state = (part.strip() for part in wanted.partition(","))
+    if not city:
+        return False
+    state = _place(state)
+    allowed = {state, US_STATES.get(state, ""), *US_WORDS} - {""}
+    for m in re.finditer(rf"(?<![\w]){re.escape(city)}(?![\w])", loc):
+        after = re.match(r"\s*,\s*([^,;|&()/]+?)(?=\s*(?:[,;|&()/]|\bor\b|$))", loc[m.end():])
+        if not state or not after or _among(_place(after.group(1)), allowed):
+            return True
+    return False
 
 
 # --------------------------------------------------------------- parse
@@ -565,12 +614,22 @@ def web_search_urls(targets: dict, max_queries: int = 4) -> list[str]:
     return [u for u in dict.fromkeys(urls) if parse_ats_url(u)]
 
 
-def run(web: bool = True, alerts: bool = True) -> list[str]:
+def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[str]:
     profile = core.load_profile()
     targets = profile.get("targets", {})
     min_pay = core.min_salary(profile)
     conn = core.connect()
     new_ids = poll_boards(conn, targets, min_pay)
+    if simplify:
+        from . import simplify as simplify_lists
+        try:
+            result = simplify_lists.run(conn, targets, min_pay)
+            new_ids += result["new_ids"]
+            if result["manual"]:
+                core.warn(f"{result['manual']} Simplify listing(s) need a pasted description: "
+                          f"{result['manual_path']}")
+        except Exception as e:  # optional source; never fail the run on it
+            core.warn(f"Simplify lists skipped: {e}")
     if alerts:
         try:
             new_ids += ingest_urls(conn, gmail_alert_urls(), targets, "alert_email", min_pay)

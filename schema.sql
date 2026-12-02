@@ -3,7 +3,7 @@
 CREATE TABLE IF NOT EXISTS jobs (
   id TEXT PRIMARY KEY,               -- hash(company, norm_title, location)
   company TEXT, title TEXT, location TEXT, req_id TEXT,
-  url TEXT, source TEXT,             -- greenhouse | lever | ashby | alert_email | web | manual
+  url TEXT, source TEXT,             -- greenhouse | lever | ashby | simplify | alert_email | web | manual
   posted_at TEXT, deadline TEXT, first_seen TEXT, last_verified TEXT,
   active INTEGER DEFAULT 1,
   raw_text TEXT,                     -- stored posting (untrusted data)

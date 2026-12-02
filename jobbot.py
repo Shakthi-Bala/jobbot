@@ -2,7 +2,8 @@
 """jobbot command line. Every command stops before anything irreversible.
 
     python jobbot.py init                      create the tracker DB, copy example data
-    python jobbot.py discover [--no-web] [--no-alerts]
+    python jobbot.py discover [--no-web] [--no-alerts] [--no-simplify]
+    python jobbot.py simplify [--dry-run]      new-grad/internship postings from the SimplifyJobs lists
     python jobbot.py fit [JOB_ID ...]
     python jobbot.py add-jd FILE --company C --title T [--location L --url U --req-id R]
     python jobbot.py packet JOB_ID [--skip-review] [--offline] [--force]
@@ -75,9 +76,26 @@ def cmd_demo(_):
 
 def cmd_discover(a):
     from agents import discover
-    ids = discover.run(web=not a.no_web, alerts=not a.no_alerts)
+    ids = discover.run(web=not a.no_web, alerts=not a.no_alerts, simplify=not a.no_simplify)
     print(f"{len(ids)} new job(s), highest pay first")
     _print_jobs(ids)
+    _pending_note()
+
+
+def cmd_simplify(a):
+    from agents import simplify
+    cfg = simplify.config()
+    if not cfg:
+        raise core.JobbotError('Add a `simplify:` section with `lists:` to data/companies.yaml (see docs/configuration.md)')
+    profile = core.load_profile()
+    r = simplify.run(core.connect(), profile.get('targets', {}), core.min_salary(profile), cfg, a.dry_run)
+    print(f"{r['matched']} new listing(s) match your targets; {r['manual']} need a pasted description")
+    if a.dry_run:
+        return
+    if r['manual_path']:
+        print(f"  see {r['manual_path']}")
+    print(f"{len(r['new_ids'])} new job(s) added")
+    _print_jobs(r['new_ids'])
     _pending_note()
 
 
@@ -323,6 +341,10 @@ def main(argv=None):
     sub.add_parser('gmail-auth', help='authorize Gmail interactively before scheduled discovery').set_defaults(fn=cmd_gmail_auth)
     s = sub.add_parser("discover"); s.set_defaults(fn=cmd_discover)
     s.add_argument("--no-web", action="store_true"); s.add_argument("--no-alerts", action="store_true")
+    s.add_argument("--no-simplify", action="store_true", help="skip the SimplifyJobs lists")
+    s = sub.add_parser("simplify", help="new-grad/internship postings from the SimplifyJobs GitHub lists")
+    s.set_defaults(fn=cmd_simplify); s.add_argument("--dry-run", action="store_true",
+                                                    help="count matches without fetching or saving")
     s = sub.add_parser("fit"); s.set_defaults(fn=cmd_fit); s.add_argument("job_ids", nargs="*")
     s = sub.add_parser("add-jd"); s.set_defaults(fn=cmd_add_jd)
     s.add_argument("file", help="text file with the job description, or - for stdin")
