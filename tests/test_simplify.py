@@ -235,3 +235,19 @@ def test_board_poll_deactivates_adopted_rows_by_url(env):
     assert core.get_job(conn, adopted)["active"] == 0 and core.get_job(conn, other)["active"] == 1
     assert discover.mark_missing_inactive(conn, "Example Robotics", set(), ("greenhouse", "example", "us")) == 1
     assert core.get_job(conn, career)["active"] == 0
+
+
+@pytest.mark.parametrize("url, expected", [
+    ("https://jobs.lever.co/x/abc?utm_source=Simplify&ref=Simplify", "https://jobs.lever.co/x/abc"),
+    ("https://careers.acme.com/job?gh_jid=12&utm_source=Simplify", "https://careers.acme.com/job?gh_jid=12"),
+    ("https://acme.com/c?pid=9&ref=x#apply", "https://acme.com/c?pid=9"),
+])
+def test_clean_url_keeps_identifying_parameters(url, expected):
+    assert simplify.clean_url(url) == expected
+
+
+def test_career_site_listings_stay_distinct(env):
+    listings = [listing(url="https://careers.acme.com/job?gh_jid=1&utm_source=Simplify"),
+                listing(url="https://careers.acme.com/job?gh_jid=2&utm_source=Simplify")]
+    found = simplify.candidates(listings, TARGETS, {}, now=NOW)
+    assert len({simplify._key(j["url"]) for j in found}) == 2

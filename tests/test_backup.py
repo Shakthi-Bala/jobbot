@@ -10,11 +10,12 @@ needs_gpg = pytest.mark.skipif(not shutil.which("gpg"), reason="gpg not installe
 
 
 @pytest.fixture
-def gpg_home(tmp_path, monkeypatch):
-    home = tmp_path / "gnupg"
+def gpg_home(tmp_path_factory, monkeypatch):
+    base = tmp_path_factory.mktemp("gpg")
+    home = base / "gnupg"
     home.mkdir(mode=0o700)
     monkeypatch.setenv("GNUPGHOME", str(home))
-    secret = tmp_path / "pass"
+    secret = base / "pass"
     secret.write_text("correct horse battery staple\n")
     secret.chmod(0o600)
     yield secret
@@ -92,8 +93,25 @@ def test_failed_archive_leaves_no_backup_and_db_is_snapshotted(env, outside, gpg
 
     def boom(self, name, *a, **kw):
         real_add(self, name, *a, **kw)
-        raise FileNotFoundError("vanished")
+        raise PermissionError("unreadable")
     monkeypatch.setattr(tarfile.TarFile, "add", boom)
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(PermissionError):
         backup.create(outside / "bad", passphrase_file=gpg_home)
     assert list((outside / "bad").iterdir()) == []
+
+
+def test_vanishing_files_are_skipped(env, monkeypatch):
+    import io
+    import tarfile
+    (core.DATA / "keep.txt").write_text("x")
+    real_add = tarfile.TarFile.add
+
+    def flaky(self, name, *a, **kw):
+        if str(name).endswith("keep.txt"):
+            raise FileNotFoundError("gone")
+        return real_add(self, name, *a, **kw)
+    monkeypatch.setattr(tarfile.TarFile, "add", flaky)
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w|gz") as tar:
+        backup._add_tree(tar, lambda t: t)
+    assert "skipped_vanished" in core.DECISIONS_PATH.read_text()
