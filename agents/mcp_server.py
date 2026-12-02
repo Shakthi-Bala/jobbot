@@ -18,6 +18,7 @@ import subprocess
 import sys
 import traceback
 from pathlib import Path
+from typing import Callable
 
 from . import core
 
@@ -189,7 +190,7 @@ def _schema(props: dict, required: list[str]) -> dict:
 
 
 S = {"type": "string"}
-TOOLS = {
+TOOLS: dict[str, tuple[Callable, str, dict]] = {
     "jobs": (jobs, "List tracked jobs, highest pay first, with status and fit score.",
              _schema({"status": S | {"enum": core.STATUSES}, "limit": {"type": "integer"}}, [])),
     "job": (job, "One job: description, parsed requirements, fit, packet folder and open issues.",
@@ -226,7 +227,7 @@ def handle(msg: dict) -> dict | None:
         return None                                  # notifications need no reply
     if method == "initialize":
         asked = (msg.get("params") or {}).get("protocolVersion")
-        result = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0],
+        result: dict = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0],
                   "capabilities": {"tools": {}},
                   "serverInfo": {"name": "jobbot", "version": "1"}, "instructions": INSTRUCTIONS}
     elif method == "ping":

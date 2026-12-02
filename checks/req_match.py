@@ -35,7 +35,7 @@ def check(d: Path, live: bool = True) -> list[str]:
                 bad.append(diagnostic('live req ID differs from stored ID', live=posting['req_id'], stored=job['req_id']))
 
     texts = rendered_texts(d)
-    others = {c.get("name") for c in core.load_companies()} - {job["company"], None, ""}
+    others = {str(c["name"]) for c in core.load_companies() if c.get("name")} - {job["company"]}
     for name, text in texts.items():
         if name == "resume" or name.startswith("outreach/"):
             continue

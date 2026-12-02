@@ -168,7 +168,7 @@ def collect(conn, include_ids=()) -> list[dict]:
             "pay": _pay_label(j["comp_min"], j["comp_max"]),
             "band": core.pay_band(j["comp_max"]), "posted": _posted(j["posted_at"]),
             "score": j["score"], "readiness": gaps.get("readiness"),
-            "recommend": RECOMMEND.get(gaps.get("verdict"), "Run gap coach"),
+            "recommend": RECOMMEND.get(gaps.get("verdict") or "", "Run gap coach"),
             "fixes": "\n".join(f"{n}. {f}" for n, f in enumerate(fixes, 1)),
             "project": (f"{projects[0]['title']} (~{projects[0]['weeks']} wk)\n"
                         f"Metric: {projects[0]['success_metric']}") if projects else "",
@@ -177,8 +177,8 @@ def collect(conn, include_ids=()) -> list[dict]:
             "answers": d / "answers.md", "review": d / "review.md", "gaps": d / "gaps.md",
             "status": j["status"] if j["active"] or j["status"] not in ("shortlisted", "discovered", "scored") else "inactive",
             "ats": f"{ats['score']}% / {ats['max_score']}%" if ats else "-",
-            "gate": {"pass_to_human": "Pass", "reject": "Reject"}.get(last.get("gate"), "-"),
-            "hm": {"interview": "Interview", "maybe": "Maybe", "no": "No"}.get(last.get("hiring_manager"), "-"),
+            "gate": {"pass_to_human": "Pass", "reject": "Reject"}.get(last.get("gate") or "", "-"),
+            "hm": {"interview": "Interview", "maybe": "Maybe", "no": "No"}.get(last.get("hiring_manager") or "", "-"),
             "panel_avg": last.get("reader_avg"), "panel": d / "panel.md",
             "gap_report": gaps,
         })
@@ -208,8 +208,8 @@ def _applications(ws, rows: list[dict], edits: dict[str, dict], path: Path) -> N
     ws["A3"] = ("Days since posted = today minus Posted on (live formula). Pay is the posted base-pay "
                 "range; total compensation with equity is usually higher.")
     ws["A4"] = (f"Generated {core.today()} from the jobbot tracker. Links open files in out/<Company>_<Role>/.")
-    for r in (2, 3, 4):
-        ws.cell(r, 1).font = Font(name=FONT, size=9, italic=True)
+    for row_number in (2, 3, 4):
+        ws.cell(row_number, 1).font = Font(name=FONT, size=9, italic=True)
     _header(ws, FIRST_ROW - 1, [h for h, _, _ in COLUMNS], [w for _, w, _ in COLUMNS])
     ws.row_dimensions[FIRST_ROW - 1].height = 32
 
@@ -359,7 +359,7 @@ def _summary(ws, n_rows: int) -> None:
 def build(path: Path = PATH) -> dict:
     conn = core.connect()
     edits = read_user_edits(path)
-    errors = {}
+    errors: dict = {}
     recorded = apply_edits(conn, edits, errors)
     # Only failed application recordings need to stay visible for correction.
     # Merely having appeared in an older workbook must not defeat the status filter.

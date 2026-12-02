@@ -63,7 +63,7 @@ def _editing_inventory(profile: dict) -> dict:
         "projects": ("id", "name", "start", "end", "facts"),
         "facts": ("id", "text", "caveats"),
     }
-    inventory = {key: [{field: entry[field] for field in wanted if field in entry}
+    inventory: dict = {key: [{field: entry[field] for field in wanted if field in entry}
                        for entry in profile.get(key, []) if entry.get("disclosure") != "private"]
                  for key, wanted in fields.items()}
     inventory["disclosure_constraints"] = profile.get("preferences", {}).get(

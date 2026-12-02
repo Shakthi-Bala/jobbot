@@ -71,7 +71,7 @@ def find_groups(conn, strong_only: bool = False) -> list[dict]:
     buckets: dict[str, list[list]] = {}
     for r in rows:
         posting = discover.posting_key(r["url"])
-        bucket = bucket_of_posting.get(posting) or discover.company_key(r["company"] or "")
+        bucket = (bucket_of_posting.get(posting) if posting else None) or discover.company_key(r["company"] or "")
         if posting:
             bucket_of_posting.setdefault(posting, bucket)
         clusters = buckets.setdefault(bucket, [])

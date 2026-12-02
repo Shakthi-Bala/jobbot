@@ -194,12 +194,12 @@ def summary() -> str:
     lines += ["", "## Projects ranked by how many jobs they help", ""]
     for i, c in enumerate(pclusters[:8], 1):
         p = c[0][1]["p"]
-        jobs = sorted({f"{m['title']} ({m['company']})" for _, m in c})
+        job_names = sorted({f"{m['title']} ({m['company']})" for _, m in c})
         lines += [f"### {i}. {p['title']} (~{p['weeks']} weeks, helps {len(jobs)} job(s))", "",
                   p["description"], "",
                   f"- **Closes:** {'; '.join(sorted({x for _, m in c for x in m['p']['closes']}))}",
                   f"- **Resume metric once done:** {p['success_metric']}",
-                  f"- **Jobs:** {'; '.join(jobs)}", ""]
+                  f"- **Jobs:** {'; '.join(job_names)}", ""]
     text = "\n".join(lines) + "\n"
     (out / "summary.md").write_text(text)
     return text

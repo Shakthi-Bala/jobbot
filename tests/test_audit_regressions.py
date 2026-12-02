@@ -1,6 +1,5 @@
 """Regressions found by the end-to-end jobbot audit. No live APIs or personal data."""
 import json
-from pathlib import Path
 
 import httpx
 import pytest

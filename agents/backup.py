@@ -97,6 +97,7 @@ def create(to: Path | None = None, recipient: str | None = None,
     try:
         db = _snapshot()
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        assert proc.stdin is not None and proc.stderr is not None
         live_db = {core.DB_PATH.name, core.DB_PATH.name + "-journal", core.DB_PATH.name + "-wal",
                    core.DB_PATH.name + "-shm"}
 
@@ -162,7 +163,7 @@ def _snapshot() -> bytes | None:
         if hasattr(sqlite3.Connection, "serialize"):
             with closing(sqlite3.connect(":memory:")) as dst:
                 src.backup(dst)
-                return dst.serialize()
+                return getattr(dst, "serialize")()
         mounts = Path("/proc/mounts")
         if not mounts.exists() or not any(line.split()[1:3] == ["/dev/shm", "tmpfs"]
                                          for line in mounts.read_text().splitlines()):
@@ -182,6 +183,7 @@ def verify(path: Path, passphrase_file: Path | None = None) -> int:
     if passphrase_file:
         cmd[1:1] = ["--batch", "--pinentry-mode", "loopback", "--passphrase-file", str(passphrase_file)]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    assert proc.stderr is not None
     try:
         with tarfile.open(fileobj=proc.stdout, mode="r|gz") as tar:
             count = sum(1 for _ in tar)

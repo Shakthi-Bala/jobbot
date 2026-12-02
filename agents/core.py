@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Iterable, TypeVar
 
 import yaml
+from pydantic import BaseModel
 
 ROOT = Path(os.environ.get("JOBBOT_ROOT", Path(__file__).resolve().parent.parent))
 
@@ -489,7 +490,7 @@ def client():
     return _client
 
 
-T = TypeVar("T")
+T = TypeVar("T", bound=BaseModel)
 
 
 def is_manual() -> bool:
@@ -606,7 +607,7 @@ def supports_effort(model: str) -> bool:
     return "haiku" not in model
 
 
-def strict_schema(model: type) -> dict:
+def strict_schema(model: type[BaseModel]) -> dict:
     """Pydantic JSON schema -> the strict form structured outputs expects:
     refs inlined, every property required, no additional properties."""
     schema = model.model_json_schema()

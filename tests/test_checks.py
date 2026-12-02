@@ -1,7 +1,6 @@
 """Checks run against a real rendered packet built from the example profile."""
 import json
 
-import pytest
 
 from agents import core, tailor, tracker
 from agents.schemas import TailoredPacket
