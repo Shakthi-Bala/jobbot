@@ -154,7 +154,7 @@ def test_forced_notes_archive_is_blocked_without_profile(repo, monkeypatch):
 
 def test_new_tag_skips_history_the_remote_already_has(repo):
     (repo / '.env').write_text('PASSWORD=private')
-    old = commit(repo, 'leak already published')
+    commit(repo, 'leak already published')
     (repo / '.env').unlink()
     clean = commit(repo, 'remove it')
     git(repo, 'remote', 'add', 'origin', 'https://example.invalid/repo.git')

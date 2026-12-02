@@ -235,7 +235,10 @@ def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run:
         return {"new_ids": [], "matched": 0, "manual": 0, "closed": []}
     known = _known_urls(conn)
     new_ids, manual, matched = [], [], 0
-    open_keys, closed_keys, complete = set(), set(), True
+    open_keys: set = set()
+    closed_keys: set = set()
+    complete = True
+    errors = []
     for name in cfg["lists"]:
         repo = repo_for(name)
         try:
@@ -243,6 +246,7 @@ def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run:
         except (httpx.HTTPError, ValueError) as e:
             core.warn(f"Simplify list {repo} skipped: {e}")
             complete = False
+            errors.append("Simplify list")
             continue
         for item in listings:
             if isinstance(item, dict) and item.get("url"):
@@ -261,6 +265,7 @@ def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run:
             try:
                 full = discover.fetch_by_url(job["url"])
             except (httpx.HTTPError, core.JobbotError, ValueError, TypeError, KeyError) as e:
+                errors.append("Simplify posting")
                 core.warn(f"Simplify posting skipped ({type(e).__name__}): {job['url']}")
                 continue
             if full is None:
@@ -275,7 +280,7 @@ def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run:
     if not dry_run:
         write_queue(manual)
     return {"new_ids": new_ids, "matched": matched, "manual": len(manual),
-            "manual_path": path if manual else None, "closed": closed}
+            "manual_path": path if manual else None, "closed": closed, "errors": errors}
 
 
 def suggest_boards(conn, targets: dict, cfg: dict | None = None) -> list[dict]:
@@ -288,7 +293,7 @@ def suggest_boards(conn, targets: dict, cfg: dict | None = None) -> list[dict]:
     companies = core.load_companies()
     configured = {(str(c.get("ats")), str(c.get("slug")).lower()) for c in companies}
     by_name = {discover.company_key(str(c.get("name") or "")): c for c in companies if c.get("name")}
-    tracked = {}
+    tracked: dict = {}
     for row in conn.execute("SELECT url, company FROM jobs WHERE url IS NOT NULL"):
         p = discover.parse_ats_url(row["url"])
         if p:

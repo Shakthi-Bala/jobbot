@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Iterable, TypeVar
 
 import yaml
+from pydantic import BaseModel
 
 ROOT = Path(os.environ.get("JOBBOT_ROOT", Path(__file__).resolve().parent.parent))
 
@@ -338,6 +339,22 @@ def set_status(conn: sqlite3.Connection, job_id: str, status: str) -> None:
     conn.commit()
 
 
+
+def set_draft_status(conn: sqlite3.Connection, job_id: str, status: str) -> None:
+    """Never let in-flight automation overwrite a recorded human decision."""
+    if status not in STATUSES:
+        raise ValueError(f"Unknown status {status}")
+    changed = conn.execute(
+        "UPDATE jobs SET status=? WHERE id=? AND status NOT IN ('applied','responded','interview','rejected','offer') "
+        "AND NOT EXISTS (SELECT 1 FROM actions WHERE job_id=? AND actor='me' AND action IN "
+        "('applied','responded','interview','rejected','offer','closed','skip'))",
+        (status, job_id, job_id))
+    if not changed.rowcount:
+        conn.rollback()
+        raise JobbotError('The job or its recorded decision changed; draft status was not written')
+    conn.commit()
+
+
 def record_action(conn, job_id: str, actor: str, action: str, detail: str = "",
                   doc_id: int | None = None) -> None:
     conn.execute(
@@ -489,7 +506,7 @@ def client():
     return _client
 
 
-T = TypeVar("T")
+T = TypeVar("T", bound=BaseModel)
 
 
 def is_manual() -> bool:
@@ -606,7 +623,7 @@ def supports_effort(model: str) -> bool:
     return "haiku" not in model
 
 
-def strict_schema(model: type) -> dict:
+def strict_schema(model: type[BaseModel]) -> dict:
     """Pydantic JSON schema -> the strict form structured outputs expects:
     refs inlined, every property required, no additional properties."""
     schema = model.model_json_schema()

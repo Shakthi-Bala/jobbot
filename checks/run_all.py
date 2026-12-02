@@ -5,6 +5,7 @@
 import json
 import sys
 from pathlib import Path
+from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from checks import (ats_parse, banned_phrases, consistency, contact_sources,  # noqa: E402
@@ -37,7 +38,7 @@ OUTREACH = {
 
 
 def run(d: Path, outreach: bool = False, offline: bool = False) -> dict[str, list[str]]:
-    suite = dict(OUTREACH if outreach else PACKET)
+    suite: dict[str, Callable[[Path], list[str]]] = dict(OUTREACH if outreach else PACKET)
     if offline:
         if "req_match" in suite:
             suite["req_match"] = lambda p: req_match.check(p, live=False)

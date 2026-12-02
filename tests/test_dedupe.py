@@ -84,7 +84,7 @@ def test_posting_id_reuses_row_for_career_site_link(env):
 
 def test_discover_run_merges_strong_duplicates(env, monkeypatch):
     conn = core.connect()
-    a = _add(conn, url="https://careers.acme.com/jobs?gh_jid=9", first_seen="2026-01-01T00:00:00+00:00")
+    _add(conn, url="https://careers.acme.com/jobs?gh_jid=9", first_seen="2026-01-01T00:00:00+00:00")
     b = _add(conn, url="https://boards.greenhouse.io/acme/jobs/9", source="simplify")
     monkeypatch.setattr(discover, "poll_boards", lambda *a: [b])
     ids = discover.run(web=False, alerts=False, simplify=False)

@@ -54,7 +54,7 @@ def classify(title: str, text: str) -> dict:
         hits = {term: TITLE_WEIGHT * _count(term, t) + min(_count(term, body), 3) for term in terms}
         hits = {k: v for k, v in hits.items() if v}
         scores[fam] = sum(hits.values())
-        reasons[fam] = sorted(hits, key=hits.get, reverse=True)[:4]
+        reasons[fam] = sorted(hits, key=lambda term: hits[term], reverse=True)[:4]
     family = max(FAMILIES, key=lambda f: (scores[f], -FAMILIES.index(f)))
     return {"family": family, "scores": scores, "reasons": reasons[family]}
 

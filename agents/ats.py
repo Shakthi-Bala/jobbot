@@ -100,7 +100,7 @@ def posting_keywords(job) -> list[str]:
 
 def classify(keywords: list[str], profile: dict, resume_text: str | None) -> dict:
     ptext = profile_text(profile)
-    buckets = {"in_resume": [], "fixable": [], "gap": []}
+    buckets: dict = {"in_resume": [], "fixable": [], "gap": []}
     for k in keywords:
         if resume_text is not None and mentions(k, resume_text):
             buckets["in_resume"].append(k)

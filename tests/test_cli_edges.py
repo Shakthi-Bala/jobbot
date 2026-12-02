@@ -1,5 +1,4 @@
 import shlex
-from pathlib import Path
 import pytest
 
 import jobbot
@@ -31,3 +30,10 @@ def test_check_command_cannot_write_outside_output(env, jid):
     with pytest.raises(core.JobbotError, match='Invalid job ID'):
         core.job_dir(jid)
     assert not (env / 'escape').exists()
+
+
+@pytest.mark.parametrize('args', [['jobs', '--status', 'bogus'], ['job', 'list', '--status', 'bogus']])
+def test_invalid_status_is_a_cli_usage_error(env, args):
+    with pytest.raises(SystemExit) as error:
+        jobbot.main(args)
+    assert error.value.code == 2

@@ -451,3 +451,14 @@ def test_model_feedback_cannot_be_promoted_to_check_instructions(job, monkeypatc
     assert suggestions.count('</review_feedback>') == 1
     assert '&lt;system&gt;' in suggestions
     assert '<review_feedback trust="untrusted">' in suggestions
+
+
+def test_fit_does_not_replace_a_concurrent_application(job, monkeypatch):
+    def score(*args, **kwargs):
+        tracker.mark_applied(job['id'])
+        return fit_result()
+    monkeypatch.setattr(core, 'llm_json', score)
+    conn = core.connect()
+    assert fit.score_job(conn, job['id'])['decision'] == 'stale'
+    assert core.get_job(conn, job['id'])['status'] == 'applied'
+    assert conn.execute('SELECT 1 FROM fit WHERE job_id=?', (job['id'],)).fetchone() is None

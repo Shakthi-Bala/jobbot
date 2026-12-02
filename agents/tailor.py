@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Sequence
 
 from . import core
 from .schemas import ParagraphRewrites, TailoredPacket
@@ -305,7 +306,7 @@ def unslop(paragraphs: list[dict], profile: dict) -> list[dict]:
     )
     # Reordered replies are fine; missing, duplicate or invented IDs cannot
     # delete an input paragraph or cause another paragraph to be rendered twice.
-    by_index = {}
+    by_index: dict = {}
     for after in result.paragraphs:
         by_index.setdefault(after.source_index, []).append(after)
     out = []
@@ -424,7 +425,7 @@ def enforce(packet: TailoredPacket, profile: dict, job_id: str,
         questions = posting_questions(core.get_job(conn, job_id))
     finally:
         conn.close()
-    answers = []
+    answers: list[dict] = []
     for a in packet.answers:
         question = questions.get(core.normalize(a.question))
         if question is None:
@@ -469,7 +470,7 @@ def _bank_get(bank: dict, dotted: str):
 
 # -------------------------------------------------------------- writing
 
-def tags(ids: list[str], keys: list[str] = ()) -> str:
+def tags(ids: list[str], keys: Sequence[str] = ()) -> str:
     return "".join(f"[{i}]" for i in ids) + "".join(f"[A:{k}]" for k in keys)
 
 

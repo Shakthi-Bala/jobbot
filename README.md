@@ -29,7 +29,7 @@ Approved bullet wording can be reused across applications. A gap coach identifie
 
 ## Quick start
 
-Use Python 3.10 or newer. Run these commands from the repository root:
+Use Python 3.12 or newer for the audited dependency set. Python 3.10 is tested for compatibility but lacks some dependency security updates. Run these commands from the repository root:
 
 ```bash
 python3 -m venv .venv
@@ -38,7 +38,7 @@ python -m pip install -r requirements.txt
 python jobbot.py demo
 ```
 
-For exact, hash-checked versions (what CI tests on Python 3.10), install `requirements.lock` instead: `python -m pip install --require-hashes -r requirements.lock`.
+For exact, hash-checked versions (what CI tests and audits on Python 3.12), install `requirements.lock` instead: `python -m pip install --require-hashes -r requirements.lock`.
 
 The offline demo runs the real import, packet, PDF-rendering, checks, and panel-report commands using the [example posting](data/evals/example-perception/posting.txt) and fictional profile. It supplies recorded JSON answers instead of calling a model. A fixture reviewer flags a vague contribution, the writer revises it using the same evidence, and the report records the pre-revision draft. No API key, browser login, job-board request, or application submission is needed.
 
@@ -119,6 +119,8 @@ An excerpt from the generated check results:
 Empty lists mean those checks found no failures. They do not establish semantic truth or hiring success. The historical example report includes a `maybe` hiring-manager verdict and 7.2/10 fixture reader scores, illustrating how evidence gaps remain visible.
 
 ## Workflow
+
+Commands are grouped under `job` (e.g. `job list --status ready_for_review`), `sync` (e.g. `sync discover`), and `ops` (e.g. `ops doctor`). Existing flat commands still work. Exit codes: 0 success, 1 operation failed or incomplete, 2 invalid CLI arguments (or a daily-run crash), 3 manual task pending.
 
 ### 1. Add a role
 
@@ -242,7 +244,7 @@ python jobbot.py eval run baseline
 python jobbot.py eval compare baseline candidate
 ```
 
-Tests use isolated fixtures and do not require paid model calls. [GitHub Actions](.github/workflows/tests.yml) runs them on Python 3.10 and 3.12 with Typst and PDF tools installed. Saved evaluations help compare prompt changes; inspect their inputs before running model-backed evaluations. The [changelog](CHANGELOG.md) records fixes and remaining limitations.
+Tests use isolated fixtures and do not require paid model calls. CI also checks commit privacy, Ruff, mypy, coverage, lock reproducibility, and dependency advisories. After editing dependency inputs, regenerate the lock with `sh scripts/lock_requirements.sh` under Python 3.12 and pip-tools 7.5.3. [GitHub Actions](.github/workflows/tests.yml) runs them on Python 3.10 and 3.12 with Typst and PDF tools installed. Saved evaluations help compare prompt changes; inspect their inputs before running model-backed evaluations. The [changelog](CHANGELOG.md) records fixes and remaining limitations.
 
 | Directory | Purpose |
 | --- | --- |

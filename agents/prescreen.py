@@ -63,9 +63,9 @@ def score(job, profile: dict) -> dict:
         reasons.append(f"keywords: {', '.join(kw_hits[:5])}")
 
     skills = [s for s in profile.get("skills", []) or [] if isinstance(s, dict) and s.get("skill")]
-    possible = sum(SKILL_WEIGHT.get(s.get("level"), 1) for s in skills) or 1
+    possible = sum(SKILL_WEIGHT.get(str(s.get("level")), 1) for s in skills) or 1
     hit = [s for s in skills if _has(s["skill"], text)]
-    got = sum(SKILL_WEIGHT.get(s.get("level"), 1) for s in hit)
+    got = sum(SKILL_WEIGHT.get(str(s.get("level")), 1) for s in hit)
     skill_pts = round(20 * min(1.0, got / max(possible * 0.5, 1)))
     if hit:
         reasons.append(f"skills: {', '.join(s['skill'] for s in hit[:5])}")

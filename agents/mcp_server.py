@@ -18,6 +18,7 @@ import subprocess
 import sys
 import traceback
 from pathlib import Path
+from typing import Callable
 
 from . import core
 
@@ -160,8 +161,9 @@ def add_job(company: str, title: str, description: str, location: str = "", url:
         raise core.JobbotError("url must be the posting's https:// address")
     if not company.strip() or not title.strip():
         raise core.JobbotError("company and title are required")
-    jid = discover.add_manual(company.strip(), title.strip(), description, location.strip(), url.strip(),
-                              req_id.strip())
+    with core.workflow_lock():
+        jid = discover.add_manual(company.strip(), title.strip(), description, location.strip(), url.strip(),
+                                  req_id.strip())
     return {"job_id": jid, "pending_tasks": len(core.pending_tasks()),
             "next": f"run fit with args [\"{jid}\"]"}
 
@@ -189,7 +191,7 @@ def _schema(props: dict, required: list[str]) -> dict:
 
 
 S = {"type": "string"}
-TOOLS = {
+TOOLS: dict[str, tuple[Callable, str, dict]] = {
     "jobs": (jobs, "List tracked jobs, highest pay first, with status and fit score.",
              _schema({"status": S | {"enum": core.STATUSES}, "limit": {"type": "integer"}}, [])),
     "job": (job, "One job: description, parsed requirements, fit, packet folder and open issues.",
@@ -226,7 +228,7 @@ def handle(msg: dict) -> dict | None:
         return None                                  # notifications need no reply
     if method == "initialize":
         asked = (msg.get("params") or {}).get("protocolVersion")
-        result = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0],
+        result: dict = {"protocolVersion": asked if asked in PROTOCOLS else PROTOCOLS[0],
                   "capabilities": {"tools": {}},
                   "serverInfo": {"name": "jobbot", "version": "1"}, "instructions": INSTRUCTIONS}
     elif method == "ping":

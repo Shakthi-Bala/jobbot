@@ -64,7 +64,7 @@ def hidden_text_flags(raw_html: str) -> list[str]:
     return flags
 
 
-def _pay(lo, hi, text: str, source: str) -> dict:
+def _pay(lo, hi, text: str | None, source: str | None) -> dict:
     listed = lo is not None or hi is not None
     return {"comp_min": int(lo) if lo is not None else None,
             "comp_max": int(hi) if hi is not None else None,
@@ -326,12 +326,16 @@ def parse_posting(job: dict) -> ParsedPosting:
 
 def verify_quotes(parsed: ParsedPosting, raw_text: str) -> list[str]:
     """Drop restrictions whose quote isn't verbatim in the posting. Returns dropped quotes."""
-    kept, dropped = [], []
+    kept = []
+    dropped: list[str] = []
     for r in parsed.restrictions:
         r.quote = html.unescape(r.quote)
-        (kept if core.quote_in_text(r.quote, raw_text) else dropped).append(r)
+        if core.quote_in_text(r.quote, raw_text):
+            kept.append(r)
+        else:
+            dropped.append(r.quote)
     parsed.restrictions = kept
-    return [r.quote for r in dropped]
+    return dropped
 
 
 # --------------------------------------------------------------- store
@@ -392,10 +396,10 @@ def posting_id(conn, job: dict) -> str:
                     key[0] == "greenhouse" or not req_id or not other_req or other_req == req_id):
                 return row["id"]
     if req_id:
-        key = company_key(job["company"])
+        company = company_key(job["company"])
         row = next((r for r in conn.execute("SELECT id, url, company FROM jobs WHERE req_id=? "
                                             "ORDER BY first_seen", (req_id,))
-                    if company_key(r["company"] or "") == key), None)
+                    if company_key(r["company"] or "") == company), None)
         other_public = parse_ats_url(row["url"] or "") if row else None
         if row and not (public and other_public and public != other_public):
             return row["id"]
@@ -423,13 +427,12 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
     new_ids = []
     for job in jobs:
         jid = posting_id(conn, job)
-        comp = (job.get("comp_min"), job.get("comp_max"), job.get("comp_currency"),
-                job.get("comp_text"), job.get("comp_source"))
+        comp = pay_fields({field: job.get(field) for field in PAY_FIELDS})
         existing = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
         if existing:
             changed = " ".join((existing["raw_text"] or "").split()) != " ".join(job["raw_text"].split())
-            if comp[:2] == (None, None) or (comp[0] is not None and comp[1] is not None and comp[0] > comp[1]):
-                comp = tuple(existing[k] for k in ('comp_min', 'comp_max', 'comp_currency', 'comp_text', 'comp_source'))
+            if comp[:2] == (None, None):
+                comp = pay_fields(existing)
             reopened = existing['status'] == 'closed' and may_reopen(conn, jid)
             prior = status_before_close(conn, jid) if reopened else None
             conn.execute(
@@ -440,7 +443,7 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
                  job["raw_text"], job.get("raw_html", ""), *comp, jid))
             if reopened and prior and not changed:
                 # Same posting back after a brief closure: keep its fit and pipeline stage.
-                conn.execute("UPDATE jobs SET status=? WHERE id=?", (prior, jid))
+                conn.execute("UPDATE jobs SET status=? WHERE id=? AND status='closed'", (prior, jid))
                 core.log_decision('discover', jid, 'reopened', f'posting is live again; back to {prior}')
             elif changed or reopened:
                 conn.execute("UPDATE jobs SET parsed_json=NULL, deadline=? WHERE id=?",
@@ -454,9 +457,9 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
                 if not preserve_history:
                     conn.execute("DELETE FROM fit WHERE job_id=?", (jid,))
                 if prior == "skipped":
-                    conn.execute("UPDATE jobs SET status='skipped' WHERE id=?", (jid,))   # your skip stands
+                    conn.execute("UPDATE jobs SET status='skipped' WHERE id=? AND status='closed'", (jid,))   # your skip stands
                 elif reopened or (not preserve_history and existing["status"] != "skipped"):
-                    conn.execute("UPDATE jobs SET status='discovered' WHERE id=?", (jid,))
+                    conn.execute("UPDATE jobs SET status='discovered' WHERE id=? AND status=?", (jid, existing["status"]))
                 core.log_decision("discover", jid, "posting_changed",
                                   "stored posting refreshed; requirements invalidated; "
                                   + ("recorded fit retained" if preserve_history else "fit invalidated"))
@@ -467,9 +470,9 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
         if not ok:
             core.log_decision('discover', jid, 'filtered', reason, [job.get('url') or ''])
             continue
-        if min_pay and job.get("comp_max") is not None and job["comp_max"] < min_pay:
+        if min_pay and comp[1] is not None and comp[1] < min_pay:
             core.log_decision("discover", jid, "excluded",
-                              f"pay tops out at ${job['comp_max']:,} (< ${min_pay:,} minimum)",
+                              f"pay tops out at ${comp[1]:,} (< ${min_pay:,} minimum)",
                               [job.get("url") or ""])
             continue
         conn.execute(
@@ -483,7 +486,7 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
         )
         conn.commit()
         core.log_decision("discover", jid, "new_job",
-                          f"{reason}; pay {core.pay_band(job.get('comp_max'))}",
+                          f"{reason}; pay {core.pay_band(comp[1])}",
                           [job.get("url") or ""])
         new_ids.append(jid)
         if parse:
@@ -499,14 +502,25 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
 
 
 RECORDED = ("applied", "responded", "interview", "rejected", "offer", "closed")
+PAY_FIELDS = ('comp_min', 'comp_max', 'comp_currency', 'comp_text', 'comp_source')
+
+
+def pay_fields(row) -> tuple:
+    """An atomic range: invalid or non-USD columns cannot drive the USD salary filter."""
+    lo, hi, currency, text, source = (row[k] for k in PAY_FIELDS)
+    if ((lo is None and hi is None) or currency not in (None, '', 'USD')
+            or (lo is not None and lo < 0) or (hi is not None and hi <= 0)
+            or (lo is not None and hi is not None and lo > hi)):
+        return None, None, None, text, None
+    return lo, hi, currency, text, source
 
 
 def close_posting(conn, job_id: str, reason: str) -> None:
     """The posting is gone: inactive, and `closed` unless you already recorded an outcome.
     The closure is automatic, so a posting that comes back reopens (see may_reopen) in the
     stage it had, recorded here as an `auto_closed` action."""
-    row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
     conn.execute("UPDATE jobs SET active=0 WHERE id=?", (job_id,))
+    row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
     if row and row["status"] not in RECORDED:
         conn.execute("UPDATE jobs SET status='closed' WHERE id=?", (job_id,))
         conn.execute("INSERT INTO actions (job_id, actor, action, detail, at) VALUES (?,?,?,?,?)",
@@ -593,18 +607,18 @@ def recheck(conn, rows) -> None:
                 # from the exact public posting independently confirms removal.
                 response = httpx.get(url, headers=UA, timeout=TIMEOUT)
                 if response.status_code in (404, 410):
-                    live = None
+                    live = False
                 else:
                     if not response.is_redirect:
                         response.raise_for_status()
                     live = True
             else:
-                live = fetch_by_url(url)
+                live = fetch_by_url(url) is not None
         except SOURCE_ERRORS as exc:
             last_errors.append('posting recheck')
             core.warn(f"posting recheck failed ({type(exc).__name__}) for {row['id']}")
             continue
-        if live is None:
+        if not live:
             close_posting(conn, row['id'], 'posting confirmed missing by its ATS endpoint')
         else:
             conn.execute('UPDATE jobs SET last_verified=? WHERE id=? AND active=1', (core.now(), row['id']))
@@ -749,6 +763,7 @@ def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[st
         try:
             result = simplify_lists.run(conn, targets, min_pay)
             new_ids += result["new_ids"]
+            last_errors.extend(result.get("errors", []))
             if result["manual"]:
                 core.warn(f"{result['manual']} Simplify listing(s) need a pasted description: "
                           f"{result['manual_path']}")

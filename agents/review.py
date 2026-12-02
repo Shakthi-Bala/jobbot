@@ -77,13 +77,13 @@ def review(conn, job_id: str, d: Path, check_results: dict[str, list[str]],
 
     if core.is_manual():
         # No API: one reviewer (Claude in Claude Code) reviews and buckets in one step.
-        reports = [("R1:manual-assistant", None)]
+        manual_reports = [("R1:manual-assistant", None)]
         judgment = core.llm_json(
             "review_lead",
             lead_system + "\n\nThere are no separate reviewer reports. Review the packet "
             "yourself against the rubric, then bucket your findings. Use raised_by: [\"R1\"].",
             user + checks_text, LeadJudgment)
-        write_review(d, job, parsed, judgment, reports, check_results, outreach)
+        write_review(d, job, parsed, judgment, manual_reports, check_results, outreach)
         return judgment
 
     reviewers = []
@@ -105,7 +105,8 @@ def review(conn, job_id: str, d: Path, check_results: dict[str, list[str]],
             return label, None
 
     with ThreadPoolExecutor(max_workers=len(reviewers)) as pool:
-        reports = [r for r in pool.map(run_one, enumerate(reviewers)) if r[1] is not None]
+        reports = [(label, report) for label, report in pool.map(run_one, enumerate(reviewers))
+                   if report is not None]
     if not reports:
         raise core.JobbotError("Every reviewer failed")
 

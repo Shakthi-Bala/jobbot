@@ -142,7 +142,7 @@ def profile_report(today: date | None = None) -> list[tuple[str, str, str]]:
         return [(FAIL, "profile", f"profile.yaml cannot be read: {type(e).__name__}: {str(e)[:200]}")]
     out = []
     facts = [f.get("id") for f in profile.get("facts") or [] if isinstance(f, dict)]
-    dupes = sorted({f for f in facts if facts.count(f) > 1})
+    dupes = sorted({str(f) for f in facts if f and facts.count(f) > 1})
     if dupes:
         out.append((FAIL, "profile", f"duplicate fact IDs: {', '.join(dupes)}"))
     if any(not f for f in facts):
@@ -282,7 +282,7 @@ def backups() -> list[tuple[str, str, str]]:
         age = (time.time() - last.stat().st_mtime) / 86400
         if age > 30:
             out.append((WARN, "backup", f"latest encrypted backup is {age:.0f} days old ({last.name})"))
-    return out or [(OK, "backup", f"encrypted backup {last.name}")]
+    return out if out or last is None else [(OK, "backup", f"encrypted backup {last.name}")]
 
 
 CHECKS = (packages, renderers, private_folder, profile_report, hooks, tracker, models, backups, stray_copies)

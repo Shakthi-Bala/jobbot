@@ -52,3 +52,13 @@ def test_latex_bracket_prose_cannot_become_a_bullet_label(tmp_path):
         {'heading': 'Example', 'bullets': ['[C++] Implemented a planner'], 'dates': ''}]}
     tex = latex.render_tex(resume, tmp_path / 'resume.tex').read_text()
     assert r'\item {}[C++] Implemented a planner' in tex
+
+
+def test_draft_transition_never_overwrites_human_action(job):
+    import pytest
+    from agents import tracker
+    conn = core.connect()
+    tracker.record_outcome(job['id'], 'closed')
+    with pytest.raises(core.JobbotError, match='recorded decision changed'):
+        core.set_draft_status(conn, job['id'], 'ready_for_review')
+    assert core.get_job(conn, job['id'])['status'] == 'closed'

@@ -25,6 +25,9 @@ Plain software: no AI, no network.
 from __future__ import annotations
 
 import json
+import os
+import stat
+import tempfile
 import re
 import subprocess
 from pathlib import Path
@@ -150,20 +153,97 @@ def ticked_applied(text: str) -> bool:
     return bool(TICKED_RE.search(body))
 
 
+def _merge_frontmatter(raw: str, original: dict, updates: dict) -> str:
+    """Patch differing managed values by YAML source offsets; keep comments and user keys."""
+    node = yaml.compose(raw, Loader=yaml.SafeLoader)
+    if not isinstance(node, yaml.MappingNode) or node.flow_style:
+        raise UnreadableNote('frontmatter must use a block mapping')
+    positions = {key.value: value for key, value in node.value if isinstance(key, yaml.ScalarNode)}
+    if len(positions) != len(node.value):
+        raise UnreadableNote('duplicate or complex frontmatter keys')
+    changes = []
+    for key, value in updates.items():
+        if key not in positions or original[key] == value:
+            continue
+        old = positions[key]
+        if old.start_mark.index > old.end_mark.index:
+            raise UnreadableNote('managed value uses an unsupported YAML alias')
+        replacement = yaml.safe_dump(value, allow_unicode=True, default_flow_style=True).removesuffix('...\n').rstrip()
+        start, end = old.start_mark.index, old.end_mark.index
+        # YAML aliases can refer outside their immediate value. Refuse an edit
+        # rather than accidentally changing user-owned data or dropping anchor users.
+        if raw[start:end].lstrip().startswith(('&', '*')):
+            raise UnreadableNote('managed value uses a YAML anchor or alias')
+        if isinstance(old, (yaml.SequenceNode, yaml.MappingNode)) and not old.flow_style:
+            # Composer's block end may absorb blank lines, comments and leading
+            # indentation of the following property. Stop at the last real token.
+            tokens = [t for t in yaml.scan(raw) if start <= t.start_mark.index < end
+                      and t.end_mark.index > t.start_mark.index]
+            end = tokens[-1].end_mark.index if tokens else end
+            # Preserve standalone and trailing comments by leaving them in place.
+            # A changed block with comments is kept intact rather than guessed at.
+            if '#' in raw[start:end]:
+                raise UnreadableNote(f'cannot safely change commented block value {key}')
+            replacement = '  ' + replacement
+        elif start and raw[start - 1] == ':':
+            replacement = ' ' + replacement
+        changes.append((start, end, replacement))
+    for start, end, replacement in sorted(changes, reverse=True):
+        raw = raw[:start] + replacement + raw[end:]
+    missing = {k: v for k, v in updates.items() if k not in positions}
+    return raw.rstrip('\n') + ('\n' + yaml.safe_dump(missing, sort_keys=False, allow_unicode=True).rstrip() if missing else '')
+
+
+def _read_note(path: Path) -> tuple[str, tuple[int, ...] | None]:
+    def stamp(info):
+        return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns, info.st_size, info.st_mode)
+    try:
+        with path.open(encoding='utf-8', newline='') as f:
+            before = stamp(os.fstat(f.fileno()))
+            text = f.read()
+            if before != stamp(os.fstat(f.fileno())):
+                raise UnreadableNote('edited while reading; retry sync')
+            if path.is_symlink():
+                raise UnreadableNote('symlinked note')
+            return text, before
+    except FileNotFoundError:
+        return '', None
+
+
+def _replace_note(path: Path, text: str, snapshot: tuple[str, tuple[int, ...] | None]) -> None:
+    fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.jobbot-', suffix='.tmp')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8', newline='') as f:
+            f.write(text)
+            if snapshot[1] is not None:
+                os.fchmod(f.fileno(), stat.S_IMODE(snapshot[1][-1]))
+        if _read_note(path) != snapshot:
+            raise UnreadableNote('edited since reading; retry sync')
+        if snapshot[1] is None:
+            try:
+                os.link(temporary, path)  # no overwrite if Obsidian just created the file
+            except FileExistsError as e:
+                raise UnreadableNote('created while syncing; retry sync') from e
+        else:
+            os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
 def render(existing: str, front: dict, block: str) -> str:
     """Merge into an existing note, keeping everything jobbot does not own."""
     m = FRONT_RE.match(existing)
     meta = _meta(existing, strict=True)
     body = existing[m.end():] if m else existing
-    meta = front | {k: v for k, v in meta.items() if k not in front}
-    for key, value in USER_DEFAULTS.items():
-        meta.setdefault(key, value)
+    updates = front | {k: v for k, v in USER_DEFAULTS.items() if k not in meta}
+    header = (_merge_frontmatter(m.group(1), meta, updates) if m else
+              yaml.safe_dump(updates, sort_keys=False, allow_unicode=True).rstrip())
     if START in body and END in body:
         before, rest = body.split(START, 1)
         body = before + block + rest.split(END, 1)[1]
     else:
         body = (f"\n{block}\n\n## My notes\n\n" + body.lstrip()) if not body.strip() else f"{block}\n\n{body.lstrip()}"
-    return "---\n" + yaml.safe_dump(meta, sort_keys=False, allow_unicode=True).strip() + "\n---\n" + body.lstrip("\n")
+    return "---\n" + header + "\n---\n" + body.lstrip("\n")
 
 
 def _index(target: Path) -> dict[str, Path]:
@@ -186,10 +266,15 @@ def sync(dry_run: bool = False, cfg: dict | None = None) -> dict:
     target = folder(cfg)
     statuses = cfg.get("statuses") or DEFAULT_STATUSES
     conn = core.connect()
-    rows = conn.execute(f"SELECT * FROM jobs WHERE status IN ({','.join('?' * len(statuses))}) "
-                        f"ORDER BY company, title", statuses).fetchall()
     known = _index(target) if target.exists() else {}
+    rows = [dict(r) for r in conn.execute('SELECT * FROM jobs ORDER BY company, title')
+            if r['status'] in statuses or r['id'] in known]
+    for r in rows:
+        if not r['active'] and r['status'] not in RECORDED:
+            r['status'] = 'closed'  # legacy rows marked inactive without a status transition
+    rows = [r for r in rows if r['status'] in statuses or r['id'] in known]
     written = created = 0
+    conflicts = []
     entries, reminders = [], []
     for r in rows:
         fit = conn.execute("SELECT * FROM fit WHERE job_id=?", (r["id"],)).fetchone()
@@ -198,14 +283,19 @@ def sync(dry_run: bool = False, cfg: dict | None = None) -> dict:
                  "pay": _pay(r), "fit": fit["score"] if fit else None, "posting": r["url"],
                  "tags": ["job"]}
         note = known.get(r["id"]) or target / _name(r)
-        old = note.read_text(encoding="utf-8") if note.exists() else ""
         try:
+            snapshot = _read_note(note)
+            old = snapshot[0]
             mine = _meta(old, strict=True).get("tags") if old else None
             if isinstance(mine, list):
                 front["tags"] = list(dict.fromkeys(["job", *mine]))
             new = render(old, front, _block(r, fit, packet, cfg))
+            if new != old and not dry_run:
+                note.parent.mkdir(parents=True, exist_ok=True)
+                _replace_note(note, new, snapshot)
         except UnreadableNote as e:
-            core.warn(f"obsidian: left {note.name} unchanged; fix its frontmatter ({e})")
+            conflicts.append(note.name)
+            core.warn(f"obsidian: left {note.name} unchanged ({e})")
             entries.append((r, note))
             continue
         entries.append((r, note))
@@ -213,19 +303,18 @@ def sync(dry_run: bool = False, cfg: dict | None = None) -> dict:
             reminders.append({"job_id": r["id"], "note": note, "label": f"{r['title']}, {r['company']}"})
         if new != old:
             written += 1
-            created += not old
-            if not dry_run:
-                note.parent.mkdir(parents=True, exist_ok=True)
-                note.write_text(new, encoding="utf-8")
+            created += snapshot[1] is None
     if not dry_run:
         dashboard(target, entries, reminders)
     return {"notes": len(rows), "written": written, "created": created, "folder": target,
-            "reminders": reminders}
+            "reminders": reminders, "conflicts": conflicts}
 
 
 def dashboard(target: Path, entries, reminders=()) -> Path:
     path = target / DASHBOARD
-    if path.exists() and START not in path.read_text(encoding="utf-8"):
+    snapshot = _read_note(path)
+    old = snapshot[0]
+    if snapshot[1] and (START not in old or END not in old):
         raise core.JobbotError(f"{path} exists and was not written by jobbot; rename it first")
     lines = ["# jobbot dashboard", "", START, ""]
     if reminders:
@@ -241,5 +330,14 @@ def dashboard(target: Path, entries, reminders=()) -> Path:
             lines.append("")
     lines += [f"_Updated {core.now()[:16].replace('T', ' ')} UTC by `python jobbot.py obsidian`._", "", END, ""]
     target.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines), encoding="utf-8")
+    generated = "\n".join(lines)
+    if old:
+        left, _, remaining = old.partition(START)
+        _, _, right = remaining.partition(END)
+        generated = left + generated[generated.index(START):generated.index(END) + len(END)] + right
+    if generated != old:
+        try:
+            _replace_note(path, generated, snapshot)
+        except UnreadableNote as e:
+            core.warn(f"obsidian: left dashboard unchanged ({e})")
     return path

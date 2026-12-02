@@ -123,7 +123,8 @@ def _draft_all(conn, job_id: str, job, profile: dict, net: dict, room: int,
                found: ContactList, offline_review: bool) -> dict:
     d = core.job_dir(job_id, conn) / "outreach"
     d.mkdir(parents=True, exist_ok=True)
-    drafted, pending = [], 0
+    drafted: list = []
+    pending = 0
     for c in found.candidates:
         if len(drafted) + pending >= room:
             break
