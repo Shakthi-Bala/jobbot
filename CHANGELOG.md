@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add encrypted backups (`python jobbot.py backup [--to DIR] [--recipient KEY | --passphrase-file F] [--verify]`): tar is streamed into gpg or age, never written in plaintext, output mode 600, destinations inside the checkout, the private folder or a git repository refused. `doctor` now warns about unencrypted archives and data copies in the backup folder, missing or month-old backups, and stray copies of private jobbot files in Downloads, Desktop or Documents.
 - Obsidian becomes two-way, safely: each note gets a user-owned `i_applied` checkbox property (set once, never overwritten). Ticking it, or a `- [x] Applied` task outside the generated block, only produces a reminder in the CLI, `run_daily.py` and the dashboard to run `mark-applied`, which records the exact résumé sent.
 - Add an interview prep packet (`python jobbot.py prep JOB_ID [--force]`, new `interview-prep` skill), available once an interview is recorded. It reads the posting, the résumé recorded at `mark-applied` and verified facts; code removes unknown fact IDs, drops stories without evidence and clears non-verbatim posting quotes. `outcome … interview` now points to it.
 - The weekly review now reports outcomes: reply, interview and offer counts, median days to first reply, and reply and interview rates by source, pay band, résumé version and role type, with small samples (under 5) marked. Rejections count as replies; role-type matching no longer builds SQL from profile titles.

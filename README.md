@@ -216,7 +216,10 @@ The private profile, answers bank, credentials, tracker, uploaded résumé direc
 ```bash
 python jobbot.py privacy
 python jobbot.py privacy --install-hook
+python jobbot.py backup --verify     # encrypted (gpg/age) backup of the private folder
 ```
+
+`backup` streams the private folder from tar straight into gpg (passphrase, or `--recipient` key) or age, so no plaintext archive is written; the result is mode 600 in `~/backup/jobbot` (`--to`, `JOBBOT_BACKUP_DIR`). `doctor` warns about unencrypted archives or data copies in that folder, stale backups, and private-looking jobbot files left in `~/Downloads`, `~/Desktop` or `~/Documents`.
 
 The privacy command checks tracked files against identifiers in the active local profile and configured secrets. Its pre-push hook checks the committed contents of every outgoing commit, including earlier versions hidden by a clean working copy. PDF text and metadata are inspected; unreadable documents, oversized files, and unknown binaries require review. Synthetic image assets have reviewed hashes in [the public asset manifest](docs/assets/public-assets.json).
 
