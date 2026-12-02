@@ -220,12 +220,26 @@ def fetch_by_url(url: str) -> dict | None:
             for job in fetch_board("ashby", slug):
                 if job["req_id"] == job_id:
                     return job
-            return None
+            if ashby_posting_gone(slug, job_id):
+                return None
+            raise core.JobbotError('Ashby posting is absent from the list but closure is unconfirmed')
     except httpx.HTTPStatusError as e:
         if e.response.status_code in (404, 410):
-            return None
+            if ats != 'ashby' or ashby_posting_gone(slug, job_id):
+                return None
+            raise core.JobbotError('Ashby board unavailable; posting closure is unconfirmed') from e
         raise
     return None
+
+
+def ashby_posting_gone(slug: str, job_id: str) -> bool:
+    """Only an exact hosted-page 404/410, not absence from a partial Ashby list."""
+    response = httpx.get(f'https://jobs.ashbyhq.com/{slug}/{job_id}', headers=UA, timeout=TIMEOUT)
+    if response.status_code in (404, 410):
+        return True
+    if not response.is_redirect:
+        response.raise_for_status()
+    return False
 
 
 # ------------------------------------------------------------- filters
@@ -573,7 +587,7 @@ def poll_boards(conn, targets: dict, min_pay: int = 0) -> list[str]:
             continue
         try:
             jobs = (fetch_board(ats, slug, c['region']) if c.get('region') else fetch_board(ats, slug))
-        except (httpx.HTTPError, core.JobbotError, ValueError, TypeError, KeyError) as e:
+        except SOURCE_ERRORS as e:
             core.warn(f"{c.get('name')}: {e}")
             last_errors.append("company board")
             core.log_decision("discover", None, "board_error", f"{c.get('name')}: {e}")
@@ -603,15 +617,7 @@ def recheck(conn, rows) -> None:
             continue
         try:
             if parsed[0] == 'ashby':
-                # The Ashby API is itself a board list. Only a hard 404/410
-                # from the exact public posting independently confirms removal.
-                response = httpx.get(url, headers=UA, timeout=TIMEOUT)
-                if response.status_code in (404, 410):
-                    live = False
-                else:
-                    if not response.is_redirect:
-                        response.raise_for_status()
-                    live = True
+                live = not ashby_posting_gone(parsed[1], parsed[2])
             else:
                 live = fetch_by_url(url) is not None
         except SOURCE_ERRORS as exc:

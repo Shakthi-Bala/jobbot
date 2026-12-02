@@ -143,3 +143,13 @@ def test_replace_pay_as_a_range_and_keep_fit_for_layout_changes(env):
     row = core.get_job(conn, jid)
     assert (row['comp_min'], row['comp_max'], row['status']) == (None, 120000, 'shortlisted')
     assert conn.execute('SELECT score FROM fit WHERE job_id=?', (jid,)).fetchone()[0] == 85
+
+
+def test_missing_ashby_list_entry_is_not_a_verified_closure(monkeypatch):
+    link = 'https://jobs.ashbyhq.com/acme/abcdef00-0000-0000-0000-000000000000'
+    monkeypatch.setattr(discover, 'fetch_board', lambda *args: [])
+    monkeypatch.setattr(discover, 'ashby_posting_gone', lambda *args: False)
+    with pytest.raises(core.JobbotError, match='unconfirmed'):
+        discover.fetch_by_url(link)
+    monkeypatch.setattr(discover, 'ashby_posting_gone', lambda *args: True)
+    assert discover.fetch_by_url(link) is None
