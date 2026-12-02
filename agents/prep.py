@@ -19,18 +19,22 @@ from .schemas import InterviewPrep
 
 def sent_resume(conn, job_id: str) -> str:
     """Text of the résumé recorded at mark-applied, else the packet's current draft."""
-    row = conn.execute("SELECT d.path FROM actions a JOIN documents d ON d.id=a.doc_id "
+    row = conn.execute("SELECT d.path, d.sha256 FROM actions a LEFT JOIN documents d ON d.id=a.doc_id "
                        "WHERE a.job_id=? AND a.action='applied' ORDER BY a.id LIMIT 1", (job_id,)).fetchone()
     if row:
-        path = core.private_path(row["path"])
-        if path.exists() and path.suffix == ".pdf":
+        if not row['path']:
+            return ''
+        path = core.private_path(row['path'])
+        if not path.is_file() or core.sha256_file(path) != row['sha256']:
+            core.warn(f'{job_id}: submitted résumé is missing or changed; not using the current draft')
+            return ''
+        if path.suffix.lower() == '.pdf':
             sys.path.insert(0, str(core.ROOT))
             from checks._lib import pdf_text
-            text = pdf_text(path)
-            if text.strip():
-                return text
-    draft = core.job_dir(job_id, conn, create=False) / "resume.tagged.md"
-    return draft.read_text() if draft.exists() else ""
+            return pdf_text(path)
+        return ''
+    draft = core.job_dir(job_id, conn, create=False) / 'resume.tagged.md'
+    return draft.read_text() if draft.exists() else ''
 
 
 def build(conn, job_id: str, force: bool = False) -> InterviewPrep:

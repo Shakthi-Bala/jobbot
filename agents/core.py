@@ -15,6 +15,7 @@ import re
 import shutil
 import sqlite3
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, TypeVar
@@ -61,7 +62,7 @@ DEFAULT_MODELS: dict[str, Any] = {
 
 # Pipeline statuses, in order. "applied" and later are set by you, never by an agent.
 STATUSES = [
-    "discovered", "scored", "shortlisted", "skipped", "blocked",
+    "discovered", "scored", "shortlisted", "skipped", "blocked", "below_salary_floor",
     "packet_drafted", "reviewed", "ready_for_review", "needs_input",
     "applied", "responded", "interview", "rejected", "offer", "closed",
 ]
@@ -110,7 +111,6 @@ def private_path(stored: str | Path) -> Path:
 
 def write_private(path: Path, text: str) -> None:
     """Write secrets atomically; the temporary file is private before the first byte."""
-    import tempfile
     fd, temporary = tempfile.mkstemp(dir=path.parent, prefix='.private-', suffix='.tmp')
     try:
         with os.fdopen(fd, 'w', encoding='utf-8') as target:
@@ -296,6 +296,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         if col not in have:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {col} {typ}")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_jobs_comp ON jobs(comp_max)")
+    if 'tagged_path' not in {r['name'] for r in conn.execute('PRAGMA table_info(documents)')}:
+        conn.execute('ALTER TABLE documents ADD COLUMN tagged_path TEXT')
     conn.commit()
 
 
@@ -316,6 +318,11 @@ def pay_band(comp_max: int | None) -> str:
 
 def min_salary(profile: dict) -> int:
     return int(profile.get("targets", {}).get("min_base_salary_usd", 80_000))
+
+
+def salary_exclusion(ceiling: int | None, floor: int) -> str:
+    return (f"pay tops out at ${ceiling:,} (< ${floor:,} minimum)"
+            if floor > 0 and ceiling is not None and ceiling < floor else '')
 
 
 def parse_pay_text(text: str, *, default_currency: str = 'USD') -> tuple[int, int] | None:
@@ -339,15 +346,26 @@ def set_status(conn: sqlite3.Connection, job_id: str, status: str) -> None:
 
 
 
+# Use the last explicit skip/unskip, not the model's similarly named stage.
+MANUAL_SKIP_SQL = """COALESCE((SELECT action FROM actions WHERE job_id=j.id AND actor='me'
+                       AND action IN ('skip','unskip') ORDER BY id DESC LIMIT 1)='skip', 0)"""
+
+
+def manually_skipped(conn, job_id: str) -> bool:
+    row = conn.execute(f'SELECT {MANUAL_SKIP_SQL} FROM jobs j WHERE j.id=?', (job_id,)).fetchone()
+    return bool(row and row[0])
+
+
 def set_draft_status(conn: sqlite3.Connection, job_id: str, status: str) -> None:
     """Never let in-flight automation overwrite a recorded human decision."""
     if status not in STATUSES:
         raise ValueError(f"Unknown status {status}")
     changed = conn.execute(
-        "UPDATE jobs SET status=? WHERE id=? AND status NOT IN ('applied','responded','interview','rejected','offer') "
-        "AND NOT EXISTS (SELECT 1 FROM actions WHERE job_id=? AND actor='me' AND action IN "
-        "('applied','responded','interview','rejected','offer','closed','skip'))",
-        (status, job_id, job_id))
+        "UPDATE jobs AS j SET status=? WHERE id=? AND (active=1 OR ?='closed') "
+        "AND status NOT IN ('applied','responded','interview','rejected','offer') "
+        "AND NOT EXISTS (SELECT 1 FROM actions WHERE job_id=j.id AND action IN "
+        f"('applied','responded','interview','rejected','offer','closed')) AND NOT {MANUAL_SKIP_SQL}",
+        (status, job_id, status))
     if not changed.rowcount:
         conn.rollback()
         raise JobbotError('The job or its recorded decision changed; draft status was not written')
@@ -363,36 +381,59 @@ def record_action(conn, job_id: str, actor: str, action: str, detail: str = "",
     conn.commit()
 
 
-def record_document(conn, job_id: str, kind: str, path: Path) -> int:
-    digest = sha256_file(path)
-    # Keep the bytes behind every historical hash. Draft paths are overwritten
-    # during revisions and cannot serve as an application record.
-    archived = OUT / "documents" / job_id / kind / f"{digest}{path.suffix}"
-    archived.parent.mkdir(parents=True, exist_ok=True)
-    if not archived.exists():
-        shutil.copyfile(path, archived)
-    elif sha256_file(archived) != digest:
-        raise JobbotError(f"Document archive is damaged: {archived.name}")
+def _archive_document(path: Path, folder: Path) -> tuple[str, str]:
+    folder.mkdir(parents=True, exist_ok=True)
+    # Hash the snapshot itself, not the mutable source. Never publish a partial copy.
+    with tempfile.NamedTemporaryFile(dir=folder, prefix='.private-') as snapshot:
+        with path.open('rb') as source:
+            shutil.copyfileobj(source, snapshot)
+        snapshot.flush()
+        digest = sha256_file(Path(snapshot.name))
+        archived = folder / f"{digest}{path.suffix.lower()}"
+        try:
+            os.link(snapshot.name, archived)
+        except FileExistsError:
+            if sha256_file(archived) != digest:
+                raise JobbotError(f"Document archive is damaged: {archived.name}")
     rel = str(archived.relative_to(PRIVATE)) if archived.is_relative_to(PRIVATE) else str(archived)
+    return rel, digest
+
+
+def record_document(conn, job_id: str, kind: str, path: Path, *,
+                    tagged: Path | None = None, commit: bool = True) -> int:
+    folder = OUT / 'documents' / job_id / kind
+    rel, digest = _archive_document(path, folder)
+    tagged_path = _archive_document(tagged, folder / 'tagged')[0] if tagged else None
     last = conn.execute(
         "SELECT id, version, sha256 FROM documents WHERE job_id=? AND kind=? "
         "ORDER BY version DESC, id DESC LIMIT 1", (job_id, kind),
     ).fetchone()
     if last and last["sha256"] == digest:
-        conn.execute("UPDATE documents SET path=? WHERE id=?", (rel, last["id"]))
-        conn.commit()
+        conn.execute("UPDATE documents SET path=?, tagged_path=COALESCE(tagged_path, ?) WHERE id=?",
+                     (rel, tagged_path, last["id"]))
+        if commit:
+            conn.commit()
         return last["id"]
     version = (last["version"] + 1) if last else 1
     cur = conn.execute(
-        "INSERT INTO documents (job_id, kind, path, sha256, version, review_status, created_at) "
-        "VALUES (?,?,?,?,?,?,?)",
-        (job_id, kind, rel, digest, version, "pending", now()),
+        "INSERT INTO documents (job_id, kind, path, sha256, version, review_status, created_at, tagged_path) "
+        "VALUES (?,?,?,?,?,?,?,?)",
+        (job_id, kind, rel, digest, version, "pending", now(), tagged_path),
     )
-    conn.commit()
+    if commit:
+        conn.commit()
     return cur.lastrowid
 
 
 # ---------------------------------------------------------------- hashing
+
+def unanswered_questions(folder: Path) -> int:
+    answers = folder / 'answers.md'
+    try:
+        return sum(line.startswith('[NEED INPUT:') for line in answers.read_text().splitlines())
+    except FileNotFoundError:
+        return 0
+
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()

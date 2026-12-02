@@ -52,7 +52,7 @@ def main(argv=None) -> None:
     discover.last_errors.clear()
     try:
         with core.workflow_lock():
-            _run(a)
+            pending = _run(a)
     except core.JobbotError as e:
         print(f"error: {e}", file=sys.stderr)
         sys.exit(1)
@@ -60,32 +60,35 @@ def main(argv=None) -> None:
         sys.exit(2)
     if FAILED:
         sys.exit(1)
+    if pending:
+        sys.exit(3)
 
 
-def _run(a) -> None:
+def _run(a) -> bool:
     print(f"=== jobbot daily run {core.now()} ===")
     new_ids = run_stage('discovery', lambda: discover.run(web=not a.no_web, alerts=not a.no_alerts))
     if discover.last_errors:
         FAILED.extend(discover.last_errors)
         core.warn('discovery incomplete: ' + ', '.join(sorted(set(discover.last_errors))))
     print(f"discovered {len(new_ids)} new job(s)")
-    fit.last_errors = 0
-    scored = run_stage('fit', lambda: fit.run() if a.fit_top is None else fit.run(top=a.fit_top))
-    print(f"scored {len(scored)} job(s)")
-    if fit.last_errors:
-        if not scored:
-            CRASHED.append("fit")  # preserve the all-failed exit status
-        else:
-            FAILED.append("fit")
-        core.warn(f"{fit.last_errors} fit call(s) failed")
+    batch = run_stage('fit', lambda: fit.run() if a.fit_top is None else fit.run(top=a.fit_top))
+    if isinstance(batch, fit.FitBatch):
+        print(batch.summary())
+        if batch.exit_code == 1:
+            FAILED.append('fit')
+    else:
+        batch = fit.FitBatch()
 
     packets = []
     if not a.no_packets and a.top > 0:
         conn = core.connect()
+        floor = core.min_salary(core.load_profile())
         top = conn.execute(
             "SELECT j.id FROM jobs j JOIN fit f ON f.job_id=j.id "
             "WHERE j.status IN ('shortlisted','packet_drafted','reviewed') AND j.active=1 "
-            f"ORDER BY {core.PAY_ORDER_SQL}, f.score DESC LIMIT ?", (a.top,)).fetchall()
+            f"AND NOT {core.MANUAL_SKIP_SQL} AND (? <= 0 OR j.comp_max IS NULL OR j.comp_max >= ?) "
+            f"ORDER BY {core.PAY_ORDER_SQL}, f.score DESC LIMIT ?", (floor, floor, a.top)).fetchall()
+        conn.close()
         for row in top:
             try:
                 r = packet.build(row["id"])
@@ -106,11 +109,12 @@ def _run(a) -> None:
             print(f"obsidian: {notes['written']} note(s) updated in {notes['folder']}")
             for m in notes.get("reminders", []):
                 print(f"obsidian: you ticked applied for {m['job_id']}; record it with "
-                      f"python jobbot.py mark-applied {m['job_id']}")
+                      f"python jobbot.py mark-applied {m['job_id']} --list-resumes")
     pending = core.pending_tasks()
     if pending:
         print(f"{len(pending)} AI step(s) waiting for your coding assistant in {core.tasks_dir()}; "
               "answer them with your coding assistant, then re-run run_daily.py")
+    return bool(pending or batch.pending or any(p['status'] == 'waiting_for_claude' for p in packets))
 
 
 if __name__ == "__main__":

@@ -9,6 +9,9 @@ from __future__ import annotations
 import json
 import re
 import html
+from contextlib import closing
+from dataclasses import dataclass, field
+from typing import Literal
 
 from . import core
 from .schemas import FitResult, FitRestriction
@@ -66,17 +69,34 @@ def dealbreaker_hits(job, profile: dict) -> list[str]:
     return hits
 
 
+def _not_scored(job, decision: Literal['skip', 'stale'], reason: str, score: int = 0) -> dict:
+    return {'job_id': job['id'], 'score': score, 'decision': decision, 'blockers': [],
+            'pay': core.pay_band(job['comp_max']), 'reason': reason}
+
+
 def score_job(conn, job_id: str, profile: dict | None = None) -> dict:
+    from . import discover
     profile = profile or core.load_profile()
     job = core.get_job(conn, job_id)
-    if job["parsed_json"] is None:  # manual mode: discovery queued the parse as a task
-        from . import discover
+    if core.manually_skipped(conn, job_id):
+        return _not_scored(job, 'skip', 'manually skipped; unskip before rescoring')
+    if not job['active'] or job['status'] in discover.RECORDED or not discover.may_reopen(conn, job_id):
+        return _not_scored(job, 'skip', 'posting is inactive or application history is recorded')
+    floor = core.min_salary(profile)
+    if exclusion := core.salary_exclusion(job['comp_max'], floor):
+        return _not_scored(job, 'skip', exclusion)
+    if job['parsed_json'] is None:  # manual mode: discovery queued the parse as a task
         parsed = discover.parse_posting(dict(job))
-        if not discover.apply_parse(conn, job_id, job["raw_text"], parsed, job["raw_html"] or "",
-                                    profile.get("targets", {})):
-            return {"job_id": job_id, "score": 0, "decision": "skip", "blockers": [],
-                    "pay": core.pay_band(job["comp_max"])}
+        outcome = discover.apply_parse(conn, job_id, job['raw_text'], parsed, job['raw_html'] or '',
+                                       profile.get('targets', {}))
+        if outcome != 'parsed':
+            return _not_scored(job, outcome, 'posting changed during parsing' if outcome == 'stale'
+                               else 'required experience exceeds the configured limit')
         job = core.get_job(conn, job_id)
+        if exclusion := core.salary_exclusion(job['comp_max'], floor):
+            return _not_scored(job, 'skip', exclusion)
+        if not job['parsed_json'] or core.manually_skipped(conn, job_id):
+            return _not_scored(job, 'stale', 'posting or decision changed during parsing')
     known_ids = core.profile_ids(profile)
 
     user = (
@@ -138,15 +158,18 @@ def score_job(conn, job_id: str, profile: dict | None = None) -> dict:
 
     # Claim the original snapshot atomically. A concurrent user action, refresh,
     # closure or other scoring worker wins; do not overwrite it with stale output.
-    updated = conn.execute("UPDATE jobs SET status=? WHERE id=? AND status=? AND active=1 "
-                           "AND raw_text IS ? AND parsed_json IS ? "
-                           "AND status IN ('discovered','scored','shortlisted','skipped','blocked')",
-                           (status, job_id, job['status'], job['raw_text'], job['parsed_json']))
+    updated = conn.execute(
+        "UPDATE jobs AS j SET status=? WHERE id=? AND status=? AND active=1 "
+        "AND raw_text IS ? AND parsed_json IS ? AND title IS ? AND company IS ? AND location IS ? AND comp_max IS ? "
+        "AND status IN ('discovered','scored','shortlisted','skipped','blocked','below_salary_floor') "
+        "AND NOT EXISTS (SELECT 1 FROM actions WHERE job_id=j.id AND action IN "
+        f"('applied','responded','interview','rejected','offer','closed')) AND NOT {core.MANUAL_SKIP_SQL}",
+        (status, job_id, job['status'], job['raw_text'], job['parsed_json'], job['title'],
+         job['company'], job['location'], job['comp_max']))
     if not updated.rowcount:
         conn.commit()
         core.log_decision('fit', job_id, 'stale', 'job changed while scoring; result not stored')
-        return {"job_id": job_id, "score": score, "decision": "stale", "blockers": [],
-                "pay": core.pay_band(job['comp_max'])}
+        return _not_scored(job, 'stale', 'job changed while scoring; result not stored', score)
     conn.execute(
         "INSERT OR REPLACE INTO fit (job_id, score, strengths_json, gaps_json, restrictions_json, "
         "unknowns_json, questions_json, decision, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -163,42 +186,68 @@ def score_job(conn, job_id: str, profile: dict | None = None) -> dict:
             "pay": core.pay_band(job["comp_max"])}
 
 
-last_errors = 0     # failures in the latest run(); run_daily exits non-zero when nothing scored
+@dataclass
+class FitBatch:
+    results: list[dict] = field(default_factory=list)
+    scored: int = 0
+    pending: int = 0
+    stale: int = 0
+    failed: int = 0
+    skipped: int = 0
+
+    @property
+    def exit_code(self) -> int:
+        if self.failed or self.stale:
+            return 1
+        return 3 if self.pending else 0
+
+    def summary(self) -> str:
+        return (f'Fit: {self.scored} scored, {self.pending} pending, {self.stale} stale, '
+                f'{self.failed} failed, {self.skipped} not scored')
 
 
-def run(job_ids: list[str] | None = None, top: int | None = None) -> list[dict]:
-    """Score the given jobs, or every active job still at 'discovered', highest pay first.
-    With `top`, only the N best pre-screened backlog jobs are scored (no AI in the ranking).
-    In manual mode, jobs waiting on a task are skipped; re-run after answering."""
-    conn = core.connect()
-    profile = core.load_profile()
-    if job_ids is None and top is not None:
+def run(job_ids: list[str] | None = None, top: int | None = None) -> FitBatch:
+    """Score eligible jobs; manual tasks, stale results and provider errors are distinct."""
+    with closing(core.connect()) as conn:
+        profile = core.load_profile()
+        if job_ids is None:
+            job_ids = _backlog(conn, profile, top)
+        batch = FitBatch()
+        for jid in dict.fromkeys(job_ids):
+            try:
+                result = score_job(conn, jid, profile)
+                if result['decision'] == 'stale':
+                    batch.stale += 1
+                elif result.get('reason'):
+                    batch.skipped += 1
+                else:
+                    batch.scored += 1
+                batch.results.append(result)
+            except core.ManualTaskPending:
+                batch.pending += 1
+            except core.JobbotError as exc:
+                batch.failed += 1
+                core.warn(f"fit {jid}: {exc}")
+                core.log_decision('fit', jid, 'error', str(exc))
+            except Exception as exc:  # one malformed job must not stop the backlog
+                batch.failed += 1
+                core.warn(f"fit {jid}: unexpected {type(exc).__name__}: {exc}")
+                core.log_decision('fit', jid, 'crash', type(exc).__name__)
+        return batch
+
+
+BACKLOG_SQL = ("j.status IN ('discovered','below_salary_floor') AND j.active=1 "
+               f"AND NOT {core.MANUAL_SKIP_SQL} AND (? <= 0 OR j.comp_max IS NULL OR j.comp_max >= ?)")
+
+
+def _backlog(conn, profile: dict, top: int | None) -> list[str]:
+    if top is not None:
         from . import prescreen
         try:
-            job_ids = [r["job_id"] for r in prescreen.rank(conn, profile)[:max(top, 0)]]
-        except Exception as e:  # the ranking is an optimization; fall back to pay order
-            core.warn(f"pre-screen failed ({type(e).__name__}); scoring by pay order")
-            job_ids = [r["id"] for r in conn.execute(
-                "SELECT j.id FROM jobs j WHERE j.status='discovered' AND j.active=1 "
-                f"ORDER BY {core.PAY_ORDER_SQL} LIMIT ?", (max(top, 0),)).fetchall()]
-    elif job_ids is None:
-        job_ids = [r["id"] for r in conn.execute(
-            "SELECT j.id FROM jobs j WHERE j.status='discovered' AND j.active=1 "
-            f"ORDER BY {core.PAY_ORDER_SQL}").fetchall()]
-    global last_errors
-    last_errors = 0
-    results = []
-    for jid in job_ids:
-        try:
-            results.append(score_job(conn, jid, profile))
-        except core.ManualTaskPending:
-            continue
-        except core.JobbotError as e:
-            last_errors += 1
-            core.warn(f"fit {jid}: {e}")
-            core.log_decision("fit", jid, "error", str(e))
-        except Exception as e:  # one malformed job must not stop the backlog
-            last_errors += 1
-            core.warn(f"fit {jid}: unexpected {type(e).__name__}: {e}")
-            core.log_decision("fit", jid, "crash", type(e).__name__)
-    return results
+            return [r['job_id'] for r in prescreen.rank(conn, profile)[:max(top, 0)]]
+        except Exception as exc:  # the ranking is an optimization; fall back to pay order
+            core.warn(f"pre-screen failed ({type(exc).__name__}); scoring by pay order")
+    floor = core.min_salary(profile)
+    return [r['id'] for r in conn.execute(
+        f'SELECT j.id FROM jobs j WHERE {BACKLOG_SQL} ORDER BY {core.PAY_ORDER_SQL} LIMIT ?',
+        (floor, floor, -1 if top is None else max(top, 0)))]

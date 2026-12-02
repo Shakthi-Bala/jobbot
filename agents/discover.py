@@ -9,7 +9,7 @@ import base64
 import html
 import re
 from datetime import datetime, timezone
-from typing import Iterable
+from typing import Iterable, Literal
 from urllib.parse import urlsplit
 
 import httpx
@@ -83,7 +83,7 @@ def _board_pay(lo, hi, interval, label, posting):
     """Reject impossible/placeholder board ranges before preferring them to prose."""
     import math
     valid = lambda v: type(v) in (int, float) and math.isfinite(v)
-    if not valid(hi) or hi <= 0 or (lo is not None and (not valid(lo) or lo < 0 or lo > hi)):
+    if not valid(hi) or hi < 0 or (lo is not None and (not valid(lo) or lo < 0 or lo > hi)):
         return _pay_from_text(posting)
     interval = (interval or '').lower()
     mult = (core.HOURS_PER_YEAR if 'hour' in interval else 12 if 'month' in interval
@@ -355,8 +355,8 @@ def verify_quotes(parsed: ParsedPosting, raw_text: str) -> list[str]:
 # --------------------------------------------------------------- store
 
 def apply_parse(conn, job_id: str, raw_text: str, parsed: ParsedPosting, raw_html: str,
-                targets: dict) -> bool:
-    """Store a parse result after rules-as-code. False if the job is now excluded."""
+                targets: dict) -> Literal['parsed', 'skip', 'stale']:
+    """Store a parse result after rules-as-code, or report why it could not proceed."""
     for q in verify_quotes(parsed, raw_text):
         core.log_decision("discover", job_id, "dropped_restriction",
                           f"quote not found verbatim: {q[:120]}")
@@ -365,11 +365,11 @@ def apply_parse(conn, job_id: str, raw_text: str, parsed: ParsedPosting, raw_htm
     if parsed.injection_attempt:
         data["injection_flags"].append(f"model flagged: {parsed.injection_attempt}")
     updated = conn.execute("UPDATE jobs SET parsed_json=?, deadline=COALESCE(deadline, ?) "
-                           "WHERE id=? AND raw_text IS ? AND active=1",
+                           "WHERE id=? AND raw_text IS ? AND active=1 AND parsed_json IS NULL",
                            (core.dumps(data), parsed.deadline, job_id, raw_text))
     if not updated.rowcount:
         conn.commit()
-        return False
+        return 'stale'
     max_years = targets.get("max_years_experience")
     if (max_years is not None and (parsed.min_years_experience or 0) > max_years
             and may_reopen(conn, job_id)):
@@ -377,9 +377,9 @@ def apply_parse(conn, job_id: str, raw_text: str, parsed: ParsedPosting, raw_htm
         core.log_decision("discover", job_id, "excluded",
                           f"requires {parsed.min_years_experience}+ years")
         conn.commit()
-        return False
+        return 'skip'
     conn.commit()
-    return True
+    return 'parsed'
 
 
 COMPANY_SUFFIXES = {"inc", "llc", "ltd", "corp", "corporation", "co", "company", "gmbh", "plc", "the"}
@@ -432,7 +432,7 @@ def may_reopen(conn, job_id: str) -> bool:
 
 
 def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
-                min_pay: int = 0) -> list[str]:
+                min_pay: int | None = None, *, verified_id: str | None = None) -> list[str]:
     """Insert new matching jobs, refresh known ones. Returns new job IDs.
 
     In manual mode the requirements parse becomes a task; the job is stored with
@@ -440,14 +440,20 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
     """
     new_ids = []
     for job in jobs:
-        jid = posting_id(conn, job)
+        jid = verified_id or posting_id(conn, job)
         comp = pay_fields({field: job.get(field) for field in PAY_FIELDS})
         existing = conn.execute("SELECT * FROM jobs WHERE id=?", (jid,)).fetchone()
         if existing:
+            # Re-read under the writer lock so a dashboard action cannot be lost
+            # between deciding the new stage and writing the refreshed posting.
+            if not conn.in_transaction:
+                conn.execute('BEGIN IMMEDIATE')
+                existing = core.get_job(conn, jid)
             changed = " ".join((existing["raw_text"] or "").split()) != " ".join(job["raw_text"].split())
-            if comp[:2] == (None, None):
-                comp = pay_fields(existing)
-            reopened = existing['status'] == 'closed' and may_reopen(conn, jid)
+            if not any(field in job for field in PAY_FIELDS):
+                comp = pay_fields(existing)  # partial refresh, not an explicit removal
+            preserve_history = (not may_reopen(conn, jid) or existing['status'] in RECORDED[:-1])
+            reopened = existing['status'] == 'closed' and not preserve_history
             prior = status_before_close(conn, jid) if reopened else None
             conn.execute(
                 "UPDATE jobs SET last_verified=?, active=1, url=COALESCE(?, url), "
@@ -455,38 +461,37 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
                 "comp_min=?, comp_max=?, comp_currency=?, comp_text=?, comp_source=? WHERE id=?",
                 (core.now(), job.get("url"), job["title"], job.get("location", ""), job.get("req_id"),
                  job["raw_text"], job.get("raw_html", ""), *comp, jid))
-            if reopened and prior and not changed:
-                # Same posting back after a brief closure: keep its fit and pipeline stage.
-                conn.execute("UPDATE jobs SET status=? WHERE id=? AND status='closed'", (prior, jid))
-                core.log_decision('discover', jid, 'reopened', f'posting is live again; back to {prior}')
-            elif changed or reopened:
-                conn.execute("UPDATE jobs SET parsed_json=NULL, deadline=? WHERE id=?",
-                             (job.get("deadline"), jid))
-                # Recorded outcomes retain the assessment behind the application.
-                preserve_history = (not may_reopen(conn, jid) or (
-                    existing["status"] in ("applied", "responded", "interview", "rejected", "offer", "closed")
-                    and not reopened))
-                # Older dashboard skips were recorded only in the decision log;
-                # conservatively retain skipped jobs rather than undoing that choice.
+            if changed:
+                conn.execute('UPDATE jobs SET parsed_json=NULL, deadline=? WHERE id=?', (job.get('deadline'), jid))
                 if not preserve_history:
-                    conn.execute("DELETE FROM fit WHERE job_id=?", (jid,))
-                if prior == "skipped":
-                    conn.execute("UPDATE jobs SET status='skipped' WHERE id=? AND status='closed'", (jid,))   # your skip stands
-                elif reopened or (not preserve_history and existing["status"] != "skipped"):
-                    conn.execute("UPDATE jobs SET status='discovered' WHERE id=? AND status=?", (jid, existing["status"]))
-                core.log_decision("discover", jid, "posting_changed",
-                                  "stored posting refreshed; requirements invalidated; "
-                                  + ("recorded fit retained" if preserve_history else "fit invalidated"))
-                if reopened:
-                    core.log_decision('discover', jid, 'reopened', 'previously unavailable posting is live again')
+                    conn.execute('DELETE FROM fit WHERE job_id=?', (jid,))
+                core.log_decision('discover', jid, 'posting_changed', 'requirements invalidated; ' +
+                                  ('recorded fit retained' if preserve_history else 'fit invalidated'))
+            if preserve_history:
+                continue
+            stage = existing['status'] if not reopened else prior or 'discovered'
+            exclusion = core.salary_exclusion(comp[1], min_pay or 0)
+            if core.manually_skipped(conn, jid) or stage == 'skipped':
+                stage = 'skipped'  # includes legacy skips whose action was not stored
+            elif exclusion:
+                stage = 'below_salary_floor'
+                if existing['status'] != stage or existing['comp_max'] != comp[1]:
+                    core.log_decision('discover', jid, 'excluded', exclusion)
+            elif changed or (min_pay is not None and stage == 'below_salary_floor'):
+                stage = 'discovered'
+            if stage != existing['status']:
+                conn.execute('UPDATE jobs SET status=? WHERE id=?', (stage, jid))
+            if stage == 'discovered' and (existing['status'] == 'below_salary_floor' or reopened):
+                conn.execute('DELETE FROM fit WHERE job_id=?', (jid,))
+            if reopened:
+                core.log_decision('discover', jid, 'reopened', f'posting is live again; back to {stage}')
             continue
         ok, reason = matches_targets(job, targets)
         if not ok:
             core.log_decision('discover', jid, 'filtered', reason, [job.get('url') or ''])
             continue
-        if min_pay and comp[1] is not None and comp[1] < min_pay:
-            core.log_decision("discover", jid, "excluded",
-                              f"pay tops out at ${comp[1]:,} (< ${min_pay:,} minimum)",
+        if exclusion := core.salary_exclusion(comp[1], min_pay or 0):
+            core.log_decision("discover", jid, "excluded", exclusion,
                               [job.get("url") or ""])
             continue
         conn.execute(
@@ -600,7 +605,8 @@ def poll_boards(conn, targets: dict, min_pay: int = 0) -> list[str]:
         # A list may be empty or truncated; absence alone is never a closure.
         board = (ats, slug, c.get('region', 'us'))
         if seen:
-            recheck(conn, [r for r in active_postings(conn) if r['id'] not in seen and _on_board(r, name, board)])
+            recheck(conn, [r for r in active_postings(conn) if r['id'] not in seen and _on_board(r, name, board)],
+                    min_pay=min_pay)
     return new_ids
 
 
@@ -609,24 +615,36 @@ def active_postings(conn):
     return conn.execute("SELECT * FROM jobs WHERE active=1").fetchall()
 
 
-def recheck(conn, rows) -> None:
+def refresh_posting(conn, row, fresh: dict, *, min_pay: int) -> None:
+    """Refresh a verified row without changing its identity or source."""
+    if row['req_id'] and fresh.get('req_id') and row['req_id'] != fresh['req_id']:
+        raise core.JobbotError('Live posting ID differs; re-import the correct posting')
+    fresh = fresh | {'company': row['company'], 'url': row['url'], 'req_id': row['req_id'] or fresh.get('req_id')}
+    upsert_jobs(conn, [fresh], {}, parse=False, min_pay=min_pay, verified_id=row['id'])
+
+
+def recheck(conn, rows, *, min_pay: int = 0) -> None:
     for row in rows:
         url = row['url'] or ''
         parsed = parse_ats_url(url)
         if not parsed:
             continue
         try:
-            if parsed[0] == 'ashby':
+            fresh = None
+            if parsed[0] == 'ashby' and row['source'] == 'ashby':
                 live = not ashby_posting_gone(parsed[1], parsed[2])
             else:
-                live = fetch_by_url(url) is not None
+                fresh = fetch_by_url(url)
+                live = fresh is not None
+            if fresh:
+                refresh_posting(conn, row, fresh, min_pay=min_pay)
         except SOURCE_ERRORS as exc:
             last_errors.append('posting recheck')
             core.warn(f"posting recheck failed ({type(exc).__name__}) for {row['id']}")
             continue
         if not live:
             close_posting(conn, row['id'], 'posting confirmed missing by its ATS endpoint')
-        else:
+        elif not fresh:
             conn.execute('UPDATE jobs SET last_verified=? WHERE id=? AND active=1', (core.now(), row['id']))
             conn.commit()
 
@@ -797,7 +815,7 @@ def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[st
             last_errors.append("web search")
             core.warn(f"web search skipped: {e}")
     recheck(conn, [r for r in active_postings(conn) if r['source'] in ('web', 'alert_email') and
-                   r['id'] not in new_ids and (r['last_verified'] or '')[:10] != core.now()[:10]])
+                   r['id'] not in new_ids and (r['last_verified'] or '')[:10] != core.now()[:10]], min_pay=min_pay)
     from . import dedupe
     try:   # the same posting from two sources becomes one job
         merged = dedupe.run(conn, strong_only=True)["merged"]

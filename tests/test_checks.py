@@ -169,7 +169,7 @@ def test_mark_applied_records_resume_hash(packet):
     conn = core.connect()
     jid = json.loads((packet / "meta.json").read_text())["job_id"]
     core.record_document(conn, jid, "resume", packet / "resume.pdf")
-    doc_id = tracker.mark_applied(jid)
+    doc_id = tracker.mark_applied(jid, resume_version=1)
     row = conn.execute("SELECT * FROM actions WHERE job_id=? AND action='applied'", (jid,)).fetchone()
     assert row["doc_id"] == doc_id and "sha256=" in row["detail"]
     assert core.get_job(conn, jid)["status"] == "applied"
@@ -185,14 +185,16 @@ def test_sheet_keeps_your_edits_and_records_applied(packet, tmp_path):
     from openpyxl import load_workbook
     from agents import sheet
     path = tmp_path / "applications.xlsx"
+    jid = json.loads((packet / "meta.json").read_text())["job_id"]
+    core.record_document(core.connect(), jid, 'resume', packet / 'resume.pdf')
     assert sheet.build(path)["rows"] == 1
     wb = load_workbook(path)
     ws = wb["Applications"]
     ws.cell(sheet.FIRST_ROW, sheet.COL["applied"]).value = "Yes"
     ws.cell(sheet.FIRST_ROW, sheet.COL["notes"]).value = "Referral from alum"
+    ws.cell(sheet.FIRST_ROW, sheet.COL["resume_version"]).value = "v1"
     wb.save(path)
     r = sheet.build(path)                                   # refresh
-    jid = json.loads((packet / "meta.json").read_text())["job_id"]
     assert r["recorded_applied"] == [jid]
     assert core.get_job(core.connect(), jid)["status"] == "applied"
     ws = load_workbook(path)["Applications"]

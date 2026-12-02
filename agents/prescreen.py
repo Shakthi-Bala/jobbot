@@ -89,7 +89,9 @@ def rank(conn=None, profile: dict | None = None, job_ids: list[str] | None = Non
     conn = conn or core.connect()
     profile = profile or core.load_profile()
     if job_ids is None:
-        rows = conn.execute("SELECT * FROM jobs j WHERE j.status='discovered' AND j.active=1").fetchall()
+        from .fit import BACKLOG_SQL
+        floor = core.min_salary(profile)
+        rows = conn.execute(f'SELECT * FROM jobs j WHERE {BACKLOG_SQL}', (floor, floor)).fetchall()
     else:
         rows = [core.get_job(conn, jid) for jid in job_ids]
     ranked = [{"job_id": r["id"], "company": r["company"], "title": r["title"],

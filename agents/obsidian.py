@@ -15,8 +15,8 @@ jobbot owns the frontmatter keys it writes and the block between its markers; yo
 own text, tags and extra frontmatter are kept.
 
 Two-way, kept safe: tick the `i_applied` checkbox property (or a `- [x] Applied` task in
-your notes) and the next sync reminds you to run `python jobbot.py mark-applied JOB_ID`.
-The note never records the application itself: only mark-applied knows exactly which
+your notes) and the next sync reminds you to run `python jobbot.py mark-applied JOB_ID --list-resumes`.
+The note never records the application itself: use mark-applied to select the
 résumé you sent. Notes are found by `jobbot_id`, so you
 may rename or move them inside the folder. A vault inside a git repository is refused
 unless `allow_git: true`, so job notes never reach a remote by accident.
@@ -319,8 +319,8 @@ def dashboard(target: Path, entries, reminders=()) -> Path:
     lines = ["# jobbot dashboard", "", START, ""]
     if reminders:
         lines += ["## Ticked applied, not recorded yet", "",
-                  "Run these yourself; they record which résumé you sent:", ""]
-        lines += [f"- [[{m['note'].stem}]]: `python jobbot.py mark-applied {m['job_id']}`" for m in reminders]
+                  "List archived résumés, then choose which version you sent:", ""]
+        lines += [f"- [[{m['note'].stem}]]: `python jobbot.py mark-applied {m['job_id']} --list-resumes`" for m in reminders]
         lines.append("")
     for status in DEFAULT_STATUSES + [s for s in core.STATUSES if s not in DEFAULT_STATUSES]:
         group = [(r, n) for r, n in entries if r["status"] == status]

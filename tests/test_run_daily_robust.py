@@ -15,7 +15,7 @@ def test_unexpected_crash_continues_then_exits_nonzero(env, monkeypatch):
     _quiet(monkeypatch, run_daily)
     monkeypatch.setattr(run_daily.discover, "run", lambda **kw: {}["boom"])
     calls = []
-    monkeypatch.setattr(run_daily.fit, "run", lambda: calls.append("fit") or [])
+    monkeypatch.setattr(run_daily.fit, "run", lambda: calls.append("fit") or run_daily.fit.FitBatch())
     with pytest.raises(SystemExit) as e:
         run_daily.main(["--no-packets"])
     assert e.value.code == 2 and calls == ["fit"]
@@ -25,7 +25,7 @@ def test_unexpected_crash_continues_then_exits_nonzero(env, monkeypatch):
 def test_second_concurrent_run_is_refused(env, monkeypatch, capsys):
     import run_daily
     _quiet(monkeypatch, run_daily)
-    monkeypatch.setattr(run_daily.fit, "run", lambda: [])
+    monkeypatch.setattr(run_daily.fit, "run", run_daily.fit.FitBatch)
     with open(core.DATA / ".run_daily.lock", "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         with pytest.raises(SystemExit) as e:
@@ -44,6 +44,8 @@ def test_fit_backlog_survives_a_malformed_job(env, monkeypatch):
     def score(c, jid, p):
         if jid == ids[0]:
             raise KeyError("parsed")
-        return {"job_id": jid}
+        return {"job_id": jid, "decision": "shortlist"}
     monkeypatch.setattr(fit, "score_job", score)
-    assert [r["job_id"] for r in fit.run()] == [ids[1]]
+    batch = fit.run()
+    assert [r["job_id"] for r in batch.results] == [ids[1]]
+    assert (batch.scored, batch.failed, batch.exit_code) == (1, 1, 1)

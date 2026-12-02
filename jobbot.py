@@ -13,7 +13,8 @@
     python jobbot.py approve JOB_ID            keep this packet's bullet wording for later jobs
     python jobbot.py checks JOB_ID [--offline] [--outreach]
     python jobbot.py outreach JOB_ID
-    python jobbot.py mark-applied JOB_ID       you submitted it; records the resume hash
+    python jobbot.py mark-applied JOB_ID --list-resumes | --resume-version N | --resume-file PDF | --no-resume
+    python jobbot.py unskip JOB_ID             return a manually skipped job to the backlog
     python jobbot.py mark-sent CONTACT_ID      you sent the message; schedules a follow-up
     python jobbot.py outcome JOB_ID {responded,interview,rejected,offer,closed} [--note N]
     python jobbot.py prep JOB_ID [--force]     interview prep packet once you record an interview
@@ -45,6 +46,7 @@ re-run the same command to continue.
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 import shlex
 import shutil
 import sys
@@ -169,7 +171,7 @@ def cmd_obsidian(a):
     print(f"{r['notes']} job note(s) in {r['folder']}; {verb} {r['written']} ({r['created']} new)")
     for m in r.get("reminders", []):
         print(f"  ticked applied in Obsidian, not recorded: {m['label']}\n"
-              f"    python jobbot.py mark-applied {m['job_id']}")
+              f"    python jobbot.py mark-applied {m['job_id']} --list-resumes")
 
 
 def cmd_schedule(a):
@@ -230,10 +232,14 @@ def cmd_fit(a):
     from agents import fit
     if a.job_ids and a.top is not None:
         raise core.JobbotError("use either JOB_IDs or --top, not both")
-    for r in fit.run(a.job_ids or None, top=a.top):
-        extra = f" blocked by: {'; '.join(r['blockers'])}" if r["blockers"] else ""
-        print(f"{r['job_id']}  {r['pay']:<15} {r['score']:>3}  {r['decision']}{extra}")
+    batch = fit.run(a.job_ids or None, top=a.top)
+    for r in batch.results:
+        why = r.get('reason') or '; '.join(r['blockers'])
+        print(f"{r['job_id']}  {r['pay']:<15} {r['score']:>3}  {r['decision']}" + (f' — {why}' if why else ''))
+    print(batch.summary())
     _pending_note()
+    if batch.exit_code:
+        sys.exit(batch.exit_code)
 
 
 def cmd_add_jd(a):
@@ -243,6 +249,11 @@ def cmd_add_jd(a):
     conn = core.connect()
     r = fit.score_job(conn, job_id)
     print(f"added {job_id}: fit {r['score']} -> {r['decision']}")
+    if r.get('reason'):
+        print(r['reason'])
+        if r['decision'] == 'stale':
+            raise core.JobbotError('Scoring incomplete; rerun fit for this job')
+        return
     print(f"next: python jobbot.py packet {job_id}"
           + ("" if r["decision"] == "shortlist" else " --force   (fit said "
              f"{r['decision']}; --force builds it anyway unless it is blocked)"))
@@ -253,10 +264,13 @@ def cmd_packet(a):
     r = packet.build(a.job_id, skip_review=a.skip_review, offline=a.offline,
                      skip_panel=a.no_panel, force=a.force)
     print(f"{r['job_id']}: {r['status']}" + (f" ({r['reason']})" if r.get("reason") else ""))
+    if r.get('unanswered'):
+        print(f"{r['unanswered']} unanswered application question(s); see answers.md.")
     if r.get("dir"):
-        print(f"review it in {r['dir']}/ (wording.md and review.md first).")
-        print(f"happy with the wording?  python jobbot.py approve {r['job_id']}   (reused for later jobs)")
-        print(f"submitted it yourself?   python jobbot.py mark-applied {r['job_id']}")
+        print(f"Review the draft and reports in {r['dir']}/.")
+        if r['status'] == 'ready_for_review':
+            print(f"Happy with the wording? python jobbot.py approve {r['job_id']}")
+            print(f"Submitted it yourself? python jobbot.py mark-applied {r['job_id']} --list-resumes")
 
 
 def cmd_checks(a):
@@ -289,10 +303,35 @@ def cmd_approve(a):
 
 def cmd_mark_applied(a):
     from agents import bank, tracker
-    tracker.mark_applied(a.job_id)
-    if (core.job_dir(a.job_id) / "resume.tagged.md").exists():
-        bank.promote(a.job_id)  # what you sent is wording you approved
-    print(f"{a.job_id}: applied (follow-up scheduled in 10 days)")
+    with closing(core.connect()) as conn:
+        core.get_job(conn, a.job_id)
+        if a.list_resumes:
+            docs = tracker.resume_versions(conn, a.job_id)
+            for doc in docs:
+                print(f"v{doc['version']}  sha256={doc['sha256']}  {doc['created_at']}  "
+                      f"{core.private_path(doc['path'])}")
+            if not docs:
+                print('No archived résumés. Use --resume-file or --no-resume.')
+            return
+        if a.resume_version is None and a.resume_file is None and not a.no_resume:
+            print(f'Choose what you actually sent: python jobbot.py mark-applied {a.job_id} --list-resumes')
+            raise core.JobbotError('Specify --resume-version N, --resume-file PDF or --no-resume')
+        doc_id = tracker.mark_applied(a.job_id, applied_on=a.date, resume_version=a.resume_version,
+                                      resume_file=a.resume_file, no_resume=a.no_resume)
+        doc = conn.execute('SELECT version, sha256, tagged_path FROM documents WHERE id=?', (doc_id,)).fetchone()
+        print(f"{a.job_id}: application recorded — " + (
+            f"résumé v{doc['version']} sha256={doc['sha256']}" if doc else 'no résumé recorded'))
+        if doc and doc['tagged_path']:
+            try:
+                bank.promote(a.job_id, conn, submitted_doc_id=doc_id)
+            except (core.JobbotError, OSError) as exc:
+                core.warn(f'Application recorded, but wording was not promoted: {exc}')
+
+
+def cmd_unskip(a):
+    from agents import tracker
+    tracker.unskip(a.job_id)
+    print(f'{a.job_id}: returned to the scoring backlog')
 
 
 def cmd_mark_sent(a):
@@ -511,7 +550,7 @@ def cmd_eval(a):
 COMMAND_GROUPS = {
     'job': {'list': 'jobs', 'add': 'add-jd', 'applied': 'mark-applied', 'sent': 'mark-sent',
             **{name: name for name in ('fit', 'prescreen', 'packet', 'approve', 'checks', 'outreach',
-                                       'outcome', 'prep', 'followups', 'gaps', 'version', 'master')}},
+                                       'outcome', 'prep', 'followups', 'gaps', 'version', 'master', 'unskip')}},
     'sync': {name: name for name in ('discover', 'simplify', 'boards', 'ingest', 'gmail-auth',
                                      'dedupe', 'sheet', 'obsidian')},
     'ops': {name: name for name in ('init', 'doctor', 'demo', 'weekly', 'eval', 'privacy', 'backup',
@@ -571,12 +610,20 @@ def main(argv=None):
     s.add_argument("--skip-review", action="store_true"); s.add_argument("--offline", action="store_true")
     s.add_argument("--no-panel", action="store_true", help="skip the advisory critique")
     s.add_argument("--force", action="store_true",
-                   help="build even if the fit agent said skip (never overrides a blocked posting)")
+                   help="override only a fit-based skip, not manual skip, blocked posting or salary floor")
     s = sub.add_parser("approve", help=COMMAND_HELP["approve"], description=COMMAND_HELP["approve"]); s.set_defaults(fn=cmd_approve); s.add_argument("job_id")
     s = sub.add_parser("checks", help=COMMAND_HELP["checks"], description=COMMAND_HELP["checks"]); s.set_defaults(fn=cmd_checks); s.add_argument("job_id")
     s.add_argument("--offline", action="store_true"); s.add_argument("--outreach", action="store_true")
     s = sub.add_parser("outreach", help=COMMAND_HELP["outreach"], description=COMMAND_HELP["outreach"]); s.set_defaults(fn=cmd_outreach); s.add_argument("job_id")
     s = sub.add_parser("mark-applied", help=COMMAND_HELP["mark-applied"], description=COMMAND_HELP["mark-applied"]); s.set_defaults(fn=cmd_mark_applied); s.add_argument("job_id")
+    submitted = s.add_mutually_exclusive_group()
+    submitted.add_argument('--list-resumes', action='store_true', help='list archived versions and hashes without recording')
+    submitted.add_argument('--resume-version', type=int, metavar='N')
+    submitted.add_argument('--resume-file', type=Path, metavar='PDF')
+    submitted.add_argument('--no-resume', action='store_true', help='record the application without linking a résumé')
+    s.add_argument('--date', metavar='YYYY-MM-DD', help='date you submitted (default: today)')
+    s = sub.add_parser('unskip', help='return a manually skipped job to the backlog')
+    s.set_defaults(fn=cmd_unskip); s.add_argument('job_id')
     s = sub.add_parser("mark-sent", help=COMMAND_HELP["mark-sent"], description=COMMAND_HELP["mark-sent"]); s.set_defaults(fn=cmd_mark_sent)
     s.add_argument("contact_id", type=int)
     s = sub.add_parser("outcome", help=COMMAND_HELP["outcome"], description=COMMAND_HELP["outcome"]); s.set_defaults(fn=cmd_outcome); s.add_argument("job_id")
@@ -635,7 +682,7 @@ def main(argv=None):
         p.error(f"choose a command for {a.cmd}")
     try:
         if a.fn in {cmd_discover, cmd_boards, cmd_simplify, cmd_ingest, cmd_fit, cmd_packet,
-                    cmd_obsidian, cmd_sheet, cmd_dedupe, cmd_add_jd, cmd_backup}:
+                    cmd_obsidian, cmd_sheet, cmd_dedupe, cmd_add_jd, cmd_backup, cmd_mark_applied, cmd_approve}:
             with core.workflow_lock():
                 a.fn(a)
         else:

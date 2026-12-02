@@ -155,7 +155,7 @@ def test_force_builds_a_skipped_posting_but_never_a_blocked_one(job, monkeypatch
 
     monkeypatch.setattr(tailor, "build", fake_build)
     r = packet.build(job["id"], skip_review=True, offline=True, force=True)
-    assert r["status"] == "ready_for_review"
+    assert r["status"] == "needs_input" and r["unanswered"] == 1
     conn.execute("UPDATE fit SET decision='blocked' WHERE job_id=?", (job["id"],))
     conn.commit()
     core.set_status(conn, job["id"], "scored")

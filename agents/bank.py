@@ -70,13 +70,21 @@ def parse_tagged(text: str) -> dict[str, list[dict]]:
     return out
 
 
-def promote(job_id: str, conn=None) -> dict:
-    """Copy the bullets of a packet you approved into the bank. Idempotent."""
+def promote(job_id: str, conn=None, *, submitted_doc_id: int | None = None) -> dict:
+    """Copy approved wording; use the archived source for a submitted resume."""
     profile = core.load_profile()
-    d = core.job_dir(job_id, conn)
-    tagged = d / "resume.tagged.md"
-    if not tagged.exists():
-        raise core.JobbotError(f"No packet for {job_id}: {tagged.name} is missing")
+    if submitted_doc_id is not None:
+        row = conn.execute("SELECT tagged_path FROM documents WHERE id=? AND job_id=? AND kind='resume'",
+                           (submitted_doc_id, job_id)).fetchone()
+        if not row or not row['tagged_path']:
+            raise core.JobbotError('No archived wording for the submitted résumé')
+        tagged = core.private_path(row['tagged_path'])
+        if not tagged.is_file() or core.sha256_file(tagged) != tagged.stem:
+            raise core.JobbotError('Archived wording is missing or changed')
+    else:
+        tagged = core.job_dir(job_id, conn, create=False) / 'resume.tagged.md'
+        if not tagged.exists():
+            raise core.JobbotError(f"No packet for {job_id}: {tagged.name} is missing")
     entries = {e["id"]: e for e in profile.get("experience", []) + profile.get("projects", [])}
     bank = load()
     added = kept = 0
@@ -93,11 +101,10 @@ def promote(job_id: str, conn=None) -> dict:
                                              "approved_on": core.today()})
             have.add(_key(b["text"]))
             added += 1
-    path().write_text(
+    core.write_private(path(),
         "# Wording you approved on a rendered resume (python jobbot.py approve JOB_ID).\n"
         "# Edit or delete freely. Facts live in profile.yaml; this file holds wording only.\n"
-        + yaml.safe_dump({"entries": bank}, sort_keys=False, allow_unicode=True, width=100),
-        encoding="utf-8")
+        + yaml.safe_dump({"entries": bank}, sort_keys=False, allow_unicode=True, width=100))
     core.log_decision("bank", job_id, "approved_wording", f"added {added}, already present {kept}")
     return {"added": added, "already_present": kept, "path": path()}
 

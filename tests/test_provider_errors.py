@@ -73,7 +73,7 @@ def test_daily_run_continues_after_expected_stage_failure(env, monkeypatch):
     import run_daily
     monkeypatch.setattr(run_daily.discover, 'run', lambda **kw: (_ for _ in ()).throw(core.JobbotError('offline')))
     calls = []
-    monkeypatch.setattr(run_daily.fit, 'run', lambda: calls.append('fit') or [])
+    monkeypatch.setattr(run_daily.fit, 'run', lambda: calls.append('fit') or run_daily.fit.FitBatch())
     monkeypatch.setattr(run_daily.tracker, 'daily_log', lambda *a: 'done')
     with pytest.raises(SystemExit) as failed:
         run_daily.main(['--no-packets'])

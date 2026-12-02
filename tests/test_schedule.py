@@ -65,10 +65,7 @@ def test_daily_run_fails_when_every_fit_call_fails(env, monkeypatch):
     monkeypatch.setattr(run_daily.discover, "run", lambda **kw: [])
     monkeypatch.setattr(run_daily.tracker, "daily_log", lambda *a: "done")
 
-    def all_fail():
-        fit.last_errors = 3
-        return []
-    monkeypatch.setattr(run_daily.fit, "run", all_fail)
+    monkeypatch.setattr(run_daily.fit, "run", lambda: fit.FitBatch(failed=3))
     with pytest.raises(SystemExit) as e:
         run_daily.main(["--no-packets"])
-    assert e.value.code == 2
+    assert e.value.code == 1

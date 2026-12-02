@@ -74,6 +74,7 @@ def units(time: str = "08:00", args: str | None = None, python: str | None = Non
         "[Service]\nType=oneshot\n"
         f"WorkingDirectory={_safe(str(core.ROOT))}\n{env}"
         "Environment=PYTHONUNBUFFERED=1\nUnsetEnvironment=PYTHONPATH\n"
+        "SuccessExitStatus=3\n"  # a manual task is waiting, not a provider failure
         f"ExecStart={exec_start}\nNice=10\nTimeoutStartSec=2h\n")
     timer = (
         "[Unit]\nDescription=Run jobbot daily\n\n"

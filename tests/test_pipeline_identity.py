@@ -42,7 +42,7 @@ def test_low_advisory_panel_does_not_block_after_one_round(job, monkeypatch):
         return {'done': False, 'revisions': [], 'plan': {'needs_new_evidence': []}}
     monkeypatch.setattr(panel, 'run', verdict)
     result = packet.build(job['id'], offline=True)
-    assert result['status'] == 'ready_for_review'
+    assert result['status'] == 'needs_input' and result['unanswered'] == 1
     assert len(calls) == 1
 
 
