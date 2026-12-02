@@ -16,6 +16,7 @@
     python jobbot.py mark-applied JOB_ID       you submitted it; records the resume hash
     python jobbot.py mark-sent CONTACT_ID      you sent the message; schedules a follow-up
     python jobbot.py outcome JOB_ID {responded,interview,rejected,offer,closed} [--note N]
+    python jobbot.py prep JOB_ID [--force]     interview prep packet once you record an interview
     python jobbot.py followups [--draft]
     python jobbot.py jobs [--status S]
     python jobbot.py weekly
@@ -279,8 +280,17 @@ def cmd_outcome(a):
     from agents import tracker
     tracker.record_outcome(a.job_id, a.outcome, a.note)
     print(f"{a.job_id}: {a.outcome}")
+    if a.outcome == "interview":
+        print(f"prepare: python jobbot.py prep {a.job_id}   (likely questions, stories, gaps, questions to ask)")
     print("If this outcome repeats a pattern, run the post-outcome playbook "
           "(skills/jobbot-mode/playbooks/post-outcome.md).")
+
+
+def cmd_prep(a):
+    from agents import prep
+    path = prep.run(a.job_id, force=a.force)
+    print(f"wrote {core.display(path)}")
+    _pending_note()
 
 
 def cmd_followups(a):
@@ -508,6 +518,9 @@ def main(argv=None):
     s = sub.add_parser("outcome"); s.set_defaults(fn=cmd_outcome); s.add_argument("job_id")
     s.add_argument("outcome", choices=["responded", "interview", "rejected", "offer", "closed"])
     s.add_argument("--note", default="")
+    s = sub.add_parser("prep", help="interview prep packet for a job at the interview stage")
+    s.set_defaults(fn=cmd_prep); s.add_argument("job_id")
+    s.add_argument("--force", action="store_true", help="prepare before an interview is recorded")
     s = sub.add_parser("followups"); s.set_defaults(fn=cmd_followups)
     s.add_argument("--draft", action="store_true")
     s = sub.add_parser("jobs"); s.set_defaults(fn=cmd_jobs); s.add_argument("--status")

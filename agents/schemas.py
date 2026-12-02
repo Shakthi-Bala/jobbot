@@ -327,3 +327,45 @@ class ParagraphRewrite(Paragraph):
 
 class ParagraphRewrites(BaseModel):
     paragraphs: list[ParagraphRewrite]
+
+
+# ------------------------------------------------------- interview prep
+
+class PrepQuestion(BaseModel):
+    question: str
+    posting_quote: str = Field(description="Verbatim posting text that makes this question likely, or empty")
+    answer_outline: list[str] = Field(description="Points to make, each grounded in cited facts")
+    fact_ids: list[str]
+
+
+class PrepStory(BaseModel):
+    title: str
+    situation: str
+    task: str
+    action: str
+    result: str = Field(description="Only results the cited facts state; never invented numbers")
+    fact_ids: list[str]
+    use_for: list[str] = Field(description="Question themes this story answers")
+
+
+class PrepGap(BaseModel):
+    gap: str
+    honest_answer: str = Field(description="How to address it truthfully: adjacent evidence, plan to learn")
+    fact_ids: list[str]
+
+
+class PrepTopic(BaseModel):
+    topic: str
+    posting_quote: str = Field(description="Verbatim posting text, or empty")
+    review: list[str] = Field(description="Concepts to refresh before the interview")
+
+
+class InterviewPrep(BaseModel):
+    summary: str
+    likely_questions: list[PrepQuestion]
+    stories: list[PrepStory]
+    gaps: list[PrepGap]
+    technical_topics: list[PrepTopic]
+    questions_to_ask: list[str]
+    verify_before: list[str] = Field(description="Things to check yourself (team, product, interviewers); "
+                                                 "no claims about the company beyond the posting")
