@@ -1,0 +1,117 @@
+"""SimplifyJobs lists as a discovery source, and location matching across many listings."""
+import json
+
+import pytest
+
+from agents import core, discover, simplify
+
+
+@pytest.mark.parametrize("location, wanted, expected", [
+    ("Boston, MA", "Boston, MA", True),
+    ("Cambridge, UK", "Cambridge, MA", False),
+    ("Cambridge, England", "Cambridge, MA", False),
+    ("Portland, ME", "Portland, OR", False),
+    ("Austin, TX", "Boston, MA", False),
+    ("Boston, Massachusetts, United States; Remote U.S.", "Boston, MA", True),
+    ("Washington, D.C.", "Washington, DC", True),
+    ("Mountain View, California (HQ)", "Mountain View, CA", True),
+    ("Mountain View, CA USA; San Francisco, CA USA", "San Francisco, CA", True),
+    ("San Francisco || Oakland, CA", "San Francisco, CA", True),
+    ("Hybrid- Any Office (Fremont, CA, Salem, OR, or Pittsburgh, PA)", "Salem, OR", True),
+    ("Austin, Texas & Sunnyvale, California", "Austin, TX", True),
+    ("US, San Diego, CA", "San Diego, CA", True),
+    ("New York City, NY, USA", "New York, NY", True),
+    ("San Francisco", "San Francisco, CA", True),
+    ("Remote U.S.", "Remote US", True),
+    ("Remote - US", "Remote US", True),
+    ("Remote", "Remote US", True),
+    ("Pittsburgh, PA or Remote", "Remote US", True),
+    ("Remote in USA; Remote in UK", "Remote US", True),
+    ("Remote in Canada", "Remote US", False),
+    ("Remote (Canada)", "Remote US", False),
+    ("London, UK", "Remote US", False),
+])
+def test_location_matches(location, wanted, expected):
+    assert discover.location_matches(location, wanted) is expected
+
+
+TARGETS = {"titles": ["Perception Engineer"], "include_keywords": ["SLAM"],
+           "exclude_keywords": ["Senior"], "locations": ["Boston, MA", "Remote US"]}
+NOW = 1_800_000_000
+
+
+def listing(**kw):
+    base = {"active": True, "is_visible": True, "company_name": "Example Robotics",
+            "title": "Perception Engineer", "locations": ["Boston, MA"], "category": "AI/ML/Data",
+            "url": "https://jobs.lever.co/example/0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b?utm_source=Simplify",
+            "date_posted": NOW - 86400, "sponsorship": "Other"}
+    return base | kw
+
+
+def test_candidates_filter_state_age_category_and_targets():
+    listings = [listing(), listing(active=False), listing(is_visible=False),
+                listing(date_posted=NOW - 40 * 86400), listing(category="Quant"),
+                listing(title="Senior Perception Engineer"), listing(locations=["Cambridge, UK"]),
+                listing(title="SLAM Engineer", locations=["Remote in USA"], date_posted=NOW)]
+    found = simplify.candidates(listings, TARGETS, {"max_age_days": 30, "categories": ["AI/ML/Data"]}, now=NOW)
+    assert [j["title"] for j in found] == ["SLAM Engineer", "Perception Engineer"]   # newest first
+    assert "utm_source" not in found[1]["url"]
+
+
+def test_run_fetches_ats_postings_and_lists_the_rest(env, monkeypatch):
+    workday = listing(title="SLAM Engineer", url="https://acme.wd5.myworkdayjobs.com/Ext/job/Boston/SLAM_R1",
+                      sponsorship="U.S. Citizenship is Required")
+    monkeypatch.setattr(simplify, "fetch_listings", lambda repo: [listing(), workday])
+    fetched = []
+
+    def fetch(url):
+        fetched.append(url)
+        return {"company": "example", "title": "Perception Engineer", "location": "Boston, MA",
+                "req_id": "0f1e2d3c", "url": url, "source": "lever", "raw_text": "Build SLAM.", "raw_html": ""}
+    monkeypatch.setattr(discover, "fetch_by_url", fetch)
+    conn = core.connect()
+    cfg = {"lists": ["new_grad"]}
+    dry = simplify.run(conn, TARGETS, cfg=cfg, dry_run=True)
+    assert (dry["matched"], dry["manual"], fetched) == (2, 1, [])
+    r = simplify.run(conn, TARGETS, cfg=cfg)
+    assert len(r["new_ids"]) == 1 and len(fetched) == 1
+    row = core.get_job(conn, r["new_ids"][0])
+    assert (row["company"], row["source"]) == ("Example Robotics", "simplify")
+    note = r["manual_path"].read_text()
+    assert "SLAM Engineer" in note and "U.S. Citizenship is Required" in note and "add-jd" in note
+    assert r["manual_path"].is_relative_to(core.OUT)
+    again = simplify.run(conn, TARGETS, cfg=cfg)                 # known postings are not refetched
+    assert again["new_ids"] == [] and len(fetched) == 1
+
+
+def test_fetch_listings_reuses_cache_on_not_modified(env, monkeypatch):
+    calls = []
+
+    class Response:
+        def __init__(self, status, body="", etag=None):
+            self.status_code, self.text, self.headers = status, body, {"etag": etag} if etag else {}
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return json.loads(self.text)
+
+    def get(url, headers, **kw):
+        calls.append(headers.get("If-None-Match"))
+        return Response(200, json.dumps([listing()]), '"v1"') if len(calls) == 1 else Response(304)
+    monkeypatch.setattr(simplify.httpx, "get", get)
+    assert simplify.fetch_listings("SimplifyJobs/New-Grad-Positions")[0]["title"] == "Perception Engineer"
+    assert simplify.fetch_listings("SimplifyJobs/New-Grad-Positions")[0]["title"] == "Perception Engineer"
+    assert calls == [None, '"v1"']
+
+
+def test_config_and_list_names(env):
+    (core.DATA / "companies.yaml").write_text("companies: []\nsimplify:\n  lists: [new_grad]\n")
+    assert simplify.config() == {"lists": ["new_grad"]}
+    assert simplify.repo_for("new_grad") == "SimplifyJobs/New-Grad-Positions"
+    assert simplify.repo_for("Someone/Other-List") == "Someone/Other-List"
+    with pytest.raises(core.JobbotError):
+        simplify.repo_for("nonsense")
+    (core.DATA / "companies.yaml").write_text("companies: []\n")
+    assert simplify.config() == {}

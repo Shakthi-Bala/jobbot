@@ -38,3 +38,9 @@ companies:
   # --- Frontier AI labs with robotics teams (mostly generic ML roles; uncomment to include)
   # - {name: "OpenAI", ats: ashby, slug: openai, industry: AI lab}
   # - {name: "Scale AI", ats: greenhouse, slug: scaleai, industry: AI data}
+
+# Optional: new-grad / internship postings from the SimplifyJobs GitHub lists.
+# simplify:
+#   lists: [new_grad]          # new_grad, internships, or "Owner/Repo"
+#   max_age_days: 30
+#   categories: [AI/ML/Data, Software, Hardware]

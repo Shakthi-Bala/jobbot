@@ -1,6 +1,6 @@
 # Configuration guide
 
-Run `python jobbot.py init`, then replace the illustrative content in `data/profile.yaml` and `data/answers_bank.yaml`. These files are ignored by Git. The tracked [example profile](../data/profile.example.yaml) shows the base structure.
+Run `python jobbot.py init`, then replace the illustrative content in `data/profile.yaml` and `data/answers_bank.yaml`. Both live in the private folder `~/jobbot-data` (or `$JOBBOT_HOME`), outside the code checkout; every `data/` and `out/` path below refers to that folder. The tracked [example profile](../data/profile.example.yaml) shows the base structure.
 
 ## Candidate profile
 
@@ -53,7 +53,7 @@ To group consecutive roles at one employer, set their shared `employer` and dist
 
 Set `advisor` on a research role to print it in the heading, for example `Vision Lab | Student Researcher, advised by Prof. A. Lee`. Hiring managers in research often recognize a PI before a lab acronym. `advisor` is public résumé text; `verifier` stays a private note and is never used as an advisor. Add `resume_exclude: true` to an experience or project entry to keep it off every résumé and master draft; code drops it even if a writer selects it.
 
-List papers under `publications` (see the commented example in `data/profile.example.yaml`). Code renders a Publications section after Experience and writes the status itself: "In preparation for", "Submitted to", "Under review at", "Accepted to", or the venue alone once published. Writers cannot change that wording. When `planned_submission` has passed and the status is still `in_preparation`, the `required_content` check fails until you update the status. Publication titles count as private identifiers in the privacy scan, and `research_paper/` is ignored by Git: keep unpublished drafts there. Check the venue's anonymity policy before listing a paper under double-blind review on a résumé you post publicly.
+List papers under `publications` (see the commented example in `data/profile.example.yaml`). Code renders a Publications section after Experience and writes the status itself: "In preparation for", "Submitted to", "Under review at", "Accepted to", or the venue alone once published. Writers cannot change that wording. When `planned_submission` has passed and the status is still `in_preparation`, the `required_content` check fails until you update the status. Publication titles count as private identifiers in the privacy scan, and unpublished drafts belong in the private folder's `research_paper/`, which Git never sees. Check the venue's anonymity policy before listing a paper under double-blind review on a résumé you post publicly.
 
 Every résumé follows the result-framing rules in `agents/tailor.py` (`RESULT_FRAMING_GUIDANCE`) and `skills/tailor/SKILL.md`: pending results and placeholders stay off the page, unfamiliar metrics carry their definition and comparator, task-only bullets need a supported outcome or a recorded evidence request, research projects lead with the idea, and the idea is claimed only when a fact establishes it. The `pending_results` check fails a packet that prints a placeholder or an in-progress evaluation as a result.
 
@@ -107,6 +107,14 @@ published professional emails and never infer affiliations or contact details.
 ## Optional integrations
 
 - **Gmail alerts:** use a read-only OAuth client, save credentials in ignored `data/credentials.json`, and run `python jobbot.py gmail-auth` interactively. Label alerts `jobbot/alerts`. Scheduled discovery only uses existing credentials and never opens a browser. Board discovery can run with `--no-alerts`.
+- **SimplifyJobs lists:** add to `data/companies.yaml`:
+  ```yaml
+  simplify:
+    lists: [new_grad]          # new_grad, internships, or "Owner/Repo" in the same format
+    max_age_days: 30
+    categories: [AI/ML/Data, Software, Hardware]   # optional
+  ```
+  Listings pass your target titles, keywords and locations first. Greenhouse, Lever and Ashby links are fetched in full and enter the tracker with source `simplify`. Other links (Workday, company sites) are listed in `out/simplify/needs_description.md` with a ready `add-jd` command; jobbot does not scrape those sites. `python jobbot.py simplify --dry-run` counts matches; `discover --no-simplify` skips the lists.
 - **Discord:** set `DISCORD_WEBHOOK_URL` in the environment or ignored `.env` file. `python -m agents.notify --help` documents explicit updates and supported media attachments. Keep candidate data and credentials out of messages.
 - **Spreadsheet:** `python jobbot.py sheet` refreshes `data/applications.xlsx`. Review edits to application-status fields before refreshing; the integration can record entries marked as applied. Skipped, blocked, and closed rows disappear from the active sheet on refresh; their editable values remain in the hidden `Saved edits` worksheet and return if the job is reopened. A failed application recording stays visible for correction and prints an error to stderr. `Date applied` accepts an Excel date or `YYYY-MM-DD`; it sets the application event date and the ten-day follow-up date. Collection does not create directories for jobs without packets.
 - **Daily runs:** use `python run_daily.py --help` to control packet count and discovery sources. Manual mode queues tasks for your assistant; it cannot answer them unattended.

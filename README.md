@@ -18,7 +18,7 @@ jobbot is a Python toolkit for finding relevant roles, assessing fit, drafting t
 
 | Capability | What you get |
 | --- | --- |
-| Job discovery | Greenhouse, Lever, and Ashby boards, manually supplied descriptions, and supported posting URLs. |
+| Job discovery | Greenhouse, Lever, and Ashby boards, the SimplifyJobs new-grad and internship lists, manually supplied descriptions, and supported posting URLs. |
 | Fit assessment | Strengths, gaps, quoted restrictions, and unresolved eligibility questions. |
 | Application writing | A tailored résumé, a cover letter when requested or configured, and draft application answers. |
 | Evidence checks | Fact references, metric consistency, required content, PDF extraction, page limits, and layout checks. |
@@ -44,7 +44,13 @@ Open the résumé, cover letter, `checks.json`, and `panel.md` in the packet dir
 
 For your own applications, run `python jobbot.py init` and edit the local files below. Initialization creates the tracker and copies examples only where those files do not already exist.
 
-Model settings come from the tracked [example configuration](models.example.yaml). `init` copies it to ignored `models.yaml` for local changes; existing settings are preserved.
+### Your private folder
+
+Everything personal lives outside the code checkout, in `~/jobbot-data` (set `JOBBOT_HOME` to use another place). It is created readable only by you, and Git cannot see it. In these docs, `data/...`, `out/...` and `models.yaml` mean files inside that folder; the checkout's own `data/` holds only public examples. Upgrading from an older layout: `python jobbot.py migrate-private` moves the files and never overwrites anything.
+
+`python jobbot.py privacy --install-hook` adds Git hooks that scan every commit and push for your name, contacts, schools, paper titles and secrets, and refuse if any appear. Keep unpublished papers in the private folder (for example `~/jobbot-data/research_paper/`).
+
+Model settings come from the tracked [example configuration](models.example.yaml). `init` copies it to the private `models.yaml` for local changes; existing settings are preserved.
 
 | File | Add |
 | --- | --- |
@@ -66,7 +72,7 @@ python jobbot.py tasks --check  # validate answer schemas
 
 Open your coding assistant in this repository and type:
 
-> Read AGENTS.md and answer the pending tasks in out/tasks. Validate the answers and rerun the paused command. Report any evidence gaps.
+> Read AGENTS.md and answer the pending tasks in ~/jobbot-data/out/tasks. Validate the answers and rerun the paused command. Report any evidence gaps.
 
 [AGENTS.md](AGENTS.md) documents the task/answer protocol and skill router; [CLAUDE.md](CLAUDE.md) points Claude Code to the same instructions. The assistant may need several rounds as later writing and review tasks are queued. Missing evidence requires your input.
 

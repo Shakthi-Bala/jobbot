@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add the SimplifyJobs GitHub lists (new grad, internships) as an opt-in discovery source (`simplify:` in `companies.yaml`, `python jobbot.py simplify [--dry-run]`). Greenhouse, Lever and Ashby links are fetched in full; other hosts go to `out/simplify/needs_description.md` with an `add-jd` command. The list JSON is cached with ETags.
+- Location targets now respect the state or country: `Cambridge, MA` no longer matches `Cambridge, UK`, and `Remote US` no longer matches `Remote in Canada`.
+
+- Move all personal files (profile, answers, tracker, packets, `models.yaml`, `.env`, papers) out of the checkout into `~/jobbot-data` (`JOBBOT_HOME` overrides), created mode 700. `migrate-private` moves an existing layout and never overwrites; `privacy --install-hook` now adds a pre-commit scan too, fails closed without a profile, and reports private files left in the checkout or a private folder inside a git repository.
+
 - Avoid treating the language standard in "C++17 Ceres sliding-window backend" as an achievement count; retain checks for measured units and plural counts.
 
 - Support explicit compact LaTeX layout preferences: body size, margins, tighter spacing, inline education honors and natural skills wrapping. Preserve existing defaults.
