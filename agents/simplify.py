@@ -110,10 +110,9 @@ def _known_urls(conn) -> set:
     that comes back is fetched again and reopens the job."""
     known = set()
     for row in conn.execute("SELECT id, url, active FROM jobs WHERE url IS NOT NULL"):
-        parsed = discover.parse_ats_url(row["url"])
-        if parsed and not row["active"] and discover.may_reopen(conn, row["id"]):
+        if discover.parse_ats_url(row["url"]) and not row["active"] and discover.may_reopen(conn, row["id"]):
             continue
-        known.add(parsed if parsed else clean_url(row["url"]))
+        known.add(_key(row["url"]))
     return known
 
 
@@ -133,13 +132,15 @@ def _needs_description(jobs: list[dict]) -> str:
 
 
 def _key(url: str):
-    return discover.parse_ats_url(url) or clean_url(url)
+    return discover.posting_key(url) or clean_url(url)
 
 
 def _still_live(conn, row) -> bool | None:
     """True/False from the ATS; None when it cannot be checked (not an ATS URL, or an error)."""
     if not discover.parse_ats_url(row["url"] or ""):
-        return None
+        # A career-site link to an ATS posting (?gh_jid=) cannot be fetched, but its board
+        # poll closes it when it goes; never close it on the list's word alone.
+        return True if discover.posting_key(row["url"] or "") else None
     try:
         live = discover.fetch_by_url(row["url"])
     except (httpx.HTTPError, core.JobbotError, ValueError, TypeError, KeyError) as e:
@@ -211,9 +212,9 @@ def run(conn, targets: dict, min_pay: int = 0, cfg: dict | None = None, dry_run:
                 (open_keys if item.get("active") else closed_keys).add(_key(str(item["url"])))
         for job in candidates(listings, targets, cfg):
             parsed = discover.parse_ats_url(job["url"])
-            if (parsed or job["url"]) in known:
+            if _key(job["url"]) in known:
                 continue
-            known.add(parsed or job["url"])
+            known.add(_key(job["url"]))
             matched += 1
             if not parsed:
                 manual.append(job)

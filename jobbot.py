@@ -20,6 +20,7 @@
     python jobbot.py weekly
     python jobbot.py eval run LABEL | eval compare LABEL_A LABEL_B
     python jobbot.py gaps [JOB_ID ...] [--top N] [--summary]   what you're missing, highest pay first
+    python jobbot.py dedupe [--dry-run]        merge the same role found by several sources
     python jobbot.py ingest URL [URL ...]       add postings by ATS URL (manual-mode web search)
     python jobbot.py tasks [--check]           manual mode: pending assistant tasks
     python jobbot.py schedule [--install [--time HH:MM] [--args A] | --remove]   daily systemd user timer
@@ -318,6 +319,17 @@ def cmd_gaps(a):
     _pending_note()
 
 
+def cmd_dedupe(a):
+    from agents import dedupe
+    r = dedupe.run(dry_run=a.dry_run)
+    for m in r["merged"]:
+        print(f"{'would merge' if a.dry_run else 'merged'} ({m['strength']}) {m['label']}: "
+              f"{', '.join(m['ids'])} [{', '.join(m['sources'])}]" + (f" -> {m['kept']}" if m.get("kept") else ""))
+    for m in r["skipped"]:
+        print(f"left alone {m['label']}: {', '.join(m['ids'])} ({m['reason']})")
+    print(f"{len(r['merged'])} group(s) {'to merge' if a.dry_run else 'merged'}, {len(r['skipped'])} left for you")
+
+
 def cmd_ingest(a):
     from agents import discover
     profile = core.load_profile()
@@ -453,6 +465,8 @@ def main(argv=None):
     s.add_argument("action", choices=["run", "compare"]); s.add_argument("labels", nargs="+")
     s = sub.add_parser("gaps"); s.set_defaults(fn=cmd_gaps); s.add_argument("job_ids", nargs="*")
     s.add_argument("--top", type=int, default=10); s.add_argument("--summary", action="store_true")
+    s = sub.add_parser("dedupe", help="merge duplicate jobs found by more than one source")
+    s.set_defaults(fn=cmd_dedupe); s.add_argument("--dry-run", action="store_true")
     s = sub.add_parser("ingest"); s.set_defaults(fn=cmd_ingest); s.add_argument("urls", nargs="+")
     sub.add_parser("sheet").set_defaults(fn=cmd_sheet)
     s = sub.add_parser("master"); s.set_defaults(fn=cmd_master)

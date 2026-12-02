@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Merge duplicate jobs found by several sources (`python jobbot.py dedupe [--dry-run]`). A public posting is recognized however it is linked (ATS URL or a career site's `?gh_jid=`), and company spellings are compared loosely; same company, title and compatible location count as a likely match. Different postings or requisitions are never merged, clusters cannot chain through a vague row, and groups where more than one row has documents or actions are left for you. Discovery merges strong matches automatically and no longer reports a merged row as new.
 - Close tracked jobs when their Simplify listing is marked closed, when a Simplify-sourced job drops off every list (only when every list downloaded), or when its Greenhouse/Lever/Ashby posting is gone (rechecked every `verify_days`, default 3). Greenhouse, Lever and Ashby postings are rechecked live before a list-based closure. Recorded outcomes are kept; a listing that returns reopens the job.
 - Add `python jobbot.py schedule [--install|--remove]`: a systemd user timer that runs `run_daily.py` daily (default 08:00, `Persistent=true`, default arguments `--no-packets --fit-top 20`). Arguments are restricted to `run_daily.py` flags; the unit sets `JOBBOT_HOME` and unsets the ROS `PYTHONPATH`.
 - Add `requirements.lock`: exact, hash-checked versions of every runtime and development dependency (resolved on Python 3.10, full test suite verified in a clean environment). CI installs it on 3.10 and the newest allowed versions on 3.12; `doctor` warns when the installed packages drift from it.
