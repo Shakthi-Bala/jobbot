@@ -44,3 +44,9 @@ def test_fit_top_scores_only_best_prescreened(env, monkeypatch):
     assert scored == [ids[0]]
     ranked = prescreen.rank(conn)
     assert [r["job_id"] for r in ranked][0] == ids[0] and len(ranked) == 3
+
+
+def test_malformed_values_do_not_crash():
+    weird = dict(PROFILE, targets=dict(PROFILE["targets"], max_years_experience="three"))
+    for parsed in ("null", "[1, 2]", '{"min_years_experience": "5+"}', "not json"):
+        assert prescreen.score(_job("Perception Engineer", "SLAM", parsed), weird)["score"] >= 0

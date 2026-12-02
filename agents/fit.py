@@ -165,7 +165,13 @@ def run(job_ids: list[str] | None = None, top: int | None = None) -> list[dict]:
     profile = core.load_profile()
     if job_ids is None and top is not None:
         from . import prescreen
-        job_ids = [r["job_id"] for r in prescreen.rank(conn, profile)[:max(top, 0)]]
+        try:
+            job_ids = [r["job_id"] for r in prescreen.rank(conn, profile)[:max(top, 0)]]
+        except Exception as e:  # the ranking is an optimization; fall back to pay order
+            core.warn(f"pre-screen failed ({type(e).__name__}); scoring by pay order")
+            job_ids = [r["id"] for r in conn.execute(
+                "SELECT j.id FROM jobs j WHERE j.status='discovered' AND j.active=1 "
+                f"ORDER BY {core.PAY_ORDER_SQL} LIMIT ?", (max(top, 0),)).fetchall()]
     elif job_ids is None:
         job_ids = [r["id"] for r in conn.execute(
             "SELECT j.id FROM jobs j WHERE j.status='discovered' AND j.active=1 "

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The pre-screen no longer crashes on malformed data: a non-object `parsed_json` or a non-numeric `max_years_experience` / `min_years_experience` (e.g. `"three"`, `"5+"`) is ignored, and if ranking still fails, `fit --top N` warns and scores the top N by pay instead.
 - Scheduled runs load the private `.env` (`EnvironmentFile=`), `schedule --install` refuses API mode without `ANTHROPIC_API_KEY` there, a run where every fit call fails exits 2, and unit files handle checkout paths with spaces or apostrophes.
 - Backups are atomic: encryption writes a `.partial` file renamed only on success, any failure or interrupt removes it, files that vanish mid-walk (locks, journals) are skipped and logged, and `tracker.db` is archived from an SQLite online-backup snapshot so concurrent writes cannot corrupt the copy.
 - A posting that closes and comes back unchanged returns to its previous stage with its fit kept (recorded in an `auto_closed` action), and a reopened changed posting you had skipped stays skipped. Board polls now deactivate every row whose public URL is on the polled board, whichever source found it, plus the board's own career-site (`?gh_jid=`) rows, which were previously never deactivated.

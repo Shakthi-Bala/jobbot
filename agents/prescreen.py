@@ -54,6 +54,8 @@ def score(job, profile: dict) -> dict:
         parsed = json.loads(job["parsed_json"] or "{}")
     except (TypeError, ValueError):
         parsed = {}
+    if not isinstance(parsed, dict):
+        parsed = {}
     kw_hits = [k for k in targets.get("include_keywords", []) or [] if _has(k, text)]
     kw_total = max(len(targets.get("include_keywords") or []), 1)
     kw_pts = round(30 * min(1.0, len(kw_hits) / min(kw_total, 4)))
@@ -69,8 +71,13 @@ def score(job, profile: dict) -> dict:
         reasons.append(f"skills: {', '.join(s['skill'] for s in hit[:5])}")
 
     penalty = 0
-    max_years = targets.get("max_years_experience")
-    years = parsed.get("min_years_experience") or required_years(job["raw_text"] or "")
+    def number(v):
+        try:
+            return int(v) if v not in (None, "") else None
+        except (TypeError, ValueError):
+            return None
+    max_years = number(targets.get("max_years_experience"))
+    years = number(parsed.get("min_years_experience")) or required_years(job["raw_text"] or "")
     if max_years is not None and years and years > max_years:
         penalty = 25
         reasons.append(f"asks {years}+ years")
