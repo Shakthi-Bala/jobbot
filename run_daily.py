@@ -77,6 +77,9 @@ def _run(a) -> None:
     print(f"discovered {len(new_ids)} new job(s)")
     scored = run_stage('fit', lambda: fit.run() if a.fit_top is None else fit.run(top=a.fit_top))
     print(f"scored {len(scored)} job(s)")
+    if getattr(fit, "last_errors", 0) and not scored:
+        CRASHED.append("fit")   # every fit call failed (provider down, missing key): not a healthy run
+        core.warn(f"all {fit.last_errors} fit call(s) failed")
 
     packets = []
     if not a.no_packets and a.top > 0:

@@ -31,10 +31,16 @@ def unit_dir() -> Path:
     return Path(base) / "systemd" / "user"
 
 
-def _quote(arg: str) -> str:
+def _safe(arg: str) -> str:
     if re.search(r"[\"\\\n%$]", arg):
-        raise core.JobbotError(f"unsupported character in scheduled argument: {arg!r}")
-    return f'"{arg}"' if re.search(r"\s", arg) else arg
+        raise core.JobbotError(f"unsupported character in a scheduled path or argument: {arg!r}")
+    return arg
+
+
+def _quote(arg: str) -> str:
+    """Double-quoted unless plainly safe, so spaces and apostrophes are literal for systemd."""
+    _safe(arg)
+    return arg if re.fullmatch(r"[\w./=:+-]+", arg) else f'"{arg}"'
 
 
 def parse_args(args: str) -> list[str]:
@@ -59,12 +65,14 @@ def units(time: str = "08:00", args: str | None = None, python: str | None = Non
         raise core.JobbotError("--time must be HH:MM (24-hour)")
     python = python or sys.executable
     exec_start = " ".join(_quote(a) for a in [python, str(core.ROOT / "run_daily.py"), *parse_args(args)])
-    env = f"Environment={_quote('JOBBOT_HOME=' + str(core.PRIVATE))}\n"
+    # API keys come from the private .env (KEY=value lines, mode 600); "-" = optional.
+    env = (f"Environment={_quote('JOBBOT_HOME=' + str(core.PRIVATE))}\n"
+           f"EnvironmentFile=-{_safe(str(core.PRIVATE / '.env'))}\n")
     service = (
         "[Unit]\nDescription=jobbot daily discovery and fit (never applies or sends)\n"
         "After=network-online.target\nWants=network-online.target\n\n"
         "[Service]\nType=oneshot\n"
-        f"WorkingDirectory={_quote(str(core.ROOT))}\n{env}"
+        f"WorkingDirectory={_safe(str(core.ROOT))}\n{env}"
         "Environment=PYTHONUNBUFFERED=1\nUnsetEnvironment=PYTHONPATH\n"
         f"ExecStart={exec_start}\nNice=10\nTimeoutStartSec=2h\n")
     timer = (
@@ -82,7 +90,23 @@ def _systemctl(*args: str) -> None:
         raise core.JobbotError(f"systemctl --user {' '.join(args)}: {r.stderr.strip()[:300]}")
 
 
+def api_key_problem() -> str | None:
+    """A timer has none of your shell's variables: in API mode the key must be in .env."""
+    try:
+        manual = core.is_manual()
+    except core.JobbotError as e:
+        return str(e)
+    env = core.PRIVATE / ".env"
+    if manual or (env.exists() and re.search(r"^\s*ANTHROPIC_API_KEY=\S", env.read_text(), re.M)):
+        return None
+    return (f"API mode, but {env} has no ANTHROPIC_API_KEY=...; scheduled model calls would fail. "
+            "Add it there (chmod 600) or set `mode: manual` in models.yaml")
+
+
 def install(time: str = "08:00", args: str | None = None) -> list[Path]:
+    problem = api_key_problem()
+    if problem:
+        raise core.JobbotError(problem)
     files = units(time, args)
     d = unit_dir()
     d.mkdir(parents=True, exist_ok=True)
