@@ -76,7 +76,7 @@ def find_groups(conn, strong_only: bool = False) -> list[dict]:
 
 def _history(conn, job_id: str) -> bool:
     return bool(conn.execute("SELECT 1 FROM documents WHERE job_id=? UNION ALL SELECT 1 FROM actions "
-                             "WHERE job_id=? AND actor!='dedupe' LIMIT 1", (job_id, job_id)).fetchone())
+                             "WHERE job_id=? AND actor NOT IN ('dedupe','discover') LIMIT 1", (job_id, job_id)).fetchone())
 
 
 def _keeper(conn, rows):

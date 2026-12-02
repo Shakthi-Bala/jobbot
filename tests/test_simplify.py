@@ -203,3 +203,35 @@ def test_suggest_boards_ranks_unconfigured_ats_boards(env, monkeypatch):
     assert [(b["slug"], b["open"], b["matching"]) for b in found] == [("moved", 1, 0), ("newco", 2, 1)]
     assert found[0]["moved_from"] == "lever/movedco" and found[1]["moved_from"] is None
     assert simplify.board_yaml(found[1]) == '  - {name: "NewCo", ats: greenhouse, slug: newco}'
+
+
+def test_brief_closure_keeps_skip_fit_and_stage(env, monkeypatch):
+    conn = core.connect()
+    skipped, shortlisted = _track(conn, LEVER), _track(conn, LEVER.replace("0f1e", "1f1e"), title="B")
+    for jid, status in ((skipped, "skipped"), (shortlisted, "shortlisted")):
+        conn.execute("INSERT INTO fit (job_id, score, decision) VALUES (?, 60, 'skip')", (jid,))
+        conn.execute("UPDATE jobs SET status=? WHERE id=?", (status, jid))
+    conn.commit()
+    for jid in (skipped, shortlisted):
+        discover.close_posting(conn, jid, "gone")
+    assert core.get_job(conn, skipped)["status"] == "closed"
+    for url in (LEVER, LEVER.replace("0f1e", "1f1e")):
+        discover.upsert_jobs(conn, [{"company": "Example Robotics", "title": "x", "location": "Boston, MA",
+                                     "url": url, "source": "simplify", "raw_text": "Build SLAM.",
+                                     "raw_html": ""}], targets={}, parse=False)
+    assert core.get_job(conn, skipped)["status"] == "skipped"
+    assert core.get_job(conn, shortlisted)["status"] == "shortlisted"
+    assert conn.execute("SELECT COUNT(*) FROM fit").fetchone()[0] == 2
+
+
+def test_board_poll_deactivates_adopted_rows_by_url(env):
+    conn = core.connect()
+    adopted = _track(conn, LEVER, source="alert_email")                       # slug-spelled company, not a board row
+    conn.execute("UPDATE jobs SET company='example' WHERE id=?", (adopted,))
+    career = _track(conn, "https://careers.example.com/jobs?gh_jid=5", source="greenhouse", title="C")
+    other = _track(conn, "https://jobs.lever.co/elsewhere/" + LEVER.rsplit("/", 1)[1].replace("0f", "9f"), title="D")
+    conn.commit()
+    assert discover.mark_missing_inactive(conn, "Example Robotics", set(), ("lever", "example", "us")) == 1
+    assert core.get_job(conn, adopted)["active"] == 0 and core.get_job(conn, other)["active"] == 1
+    assert discover.mark_missing_inactive(conn, "Example Robotics", set(), ("greenhouse", "example", "us")) == 1
+    assert core.get_job(conn, career)["active"] == 0

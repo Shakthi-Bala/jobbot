@@ -421,6 +421,7 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
         if existing:
             changed = existing["raw_text"] != job["raw_text"]
             reopened = existing['status'] == 'closed' and may_reopen(conn, jid)
+            prior = status_before_close(conn, jid) if reopened else None
             conn.execute(
                 "UPDATE jobs SET last_verified=?, active=1, url=COALESCE(?, url), "
                 "title=?, location=?, req_id=?, raw_text=?, raw_html=?, "
@@ -429,7 +430,11 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
                 "comp_source=COALESCE(?, comp_source) WHERE id=?",
                 (core.now(), job.get("url"), job["title"], job.get("location", ""), job.get("req_id"),
                  job["raw_text"], job.get("raw_html", ""), *comp, jid))
-            if changed or reopened:
+            if reopened and prior and not changed:
+                # Same posting back after a brief closure: keep its fit and pipeline stage.
+                conn.execute("UPDATE jobs SET status=? WHERE id=?", (prior, jid))
+                core.log_decision('discover', jid, 'reopened', f'posting is live again; back to {prior}')
+            elif changed or reopened:
                 conn.execute("UPDATE jobs SET parsed_json=NULL, deadline=? WHERE id=?",
                              (job.get("deadline"), jid))
                 # Recorded outcomes retain the assessment behind the application.
@@ -440,7 +445,9 @@ def upsert_jobs(conn, jobs: Iterable[dict], targets: dict, parse: bool = True,
                 # conservatively retain skipped jobs rather than undoing that choice.
                 if not preserve_history:
                     conn.execute("DELETE FROM fit WHERE job_id=?", (jid,))
-                if reopened or (not preserve_history and existing["status"] != "skipped"):
+                if prior == "skipped":
+                    conn.execute("UPDATE jobs SET status='skipped' WHERE id=?", (jid,))   # your skip stands
+                elif reopened or (not preserve_history and existing["status"] != "skipped"):
                     conn.execute("UPDATE jobs SET status='discovered' WHERE id=?", (jid,))
                 core.log_decision("discover", jid, "posting_changed",
                                   "stored posting refreshed; requirements invalidated; "
@@ -487,25 +494,39 @@ RECORDED = ("applied", "responded", "interview", "rejected", "offer", "closed")
 
 def close_posting(conn, job_id: str, reason: str) -> None:
     """The posting is gone: inactive, and `closed` unless you already recorded an outcome.
-    The closure is automatic, so a posting that comes back reopens (see may_reopen)."""
+    The closure is automatic, so a posting that comes back reopens (see may_reopen) in the
+    stage it had, recorded here as an `auto_closed` action."""
     row = conn.execute("SELECT status FROM jobs WHERE id=?", (job_id,)).fetchone()
     conn.execute("UPDATE jobs SET active=0 WHERE id=?", (job_id,))
     if row and row["status"] not in RECORDED:
         conn.execute("UPDATE jobs SET status='closed' WHERE id=?", (job_id,))
+        conn.execute("INSERT INTO actions (job_id, actor, action, detail, at) VALUES (?,?,?,?,?)",
+                     (job_id, "discover", "auto_closed", row["status"], core.now()))
     conn.commit()
     core.log_decision("discover", job_id, "closed", reason)
 
 
+def status_before_close(conn, job_id: str) -> str | None:
+    row = conn.execute("SELECT detail FROM actions WHERE job_id=? AND action='auto_closed' "
+                       "ORDER BY id DESC LIMIT 1", (job_id,)).fetchone()
+    return row["detail"] if row and row["detail"] in core.STATUSES and row["detail"] not in RECORDED else None
+
+
+def _on_board(row, company: str, board) -> bool:
+    """Does this tracked row belong to the polled board? A public board URL decides,
+    whichever source found the row or however it spelled the company. A career-site link
+    (?gh_jid=) carries no board slug, so the board's own rows are matched by name."""
+    parsed = parse_ats_url(row['url'] or '')
+    if board is None:
+        return row['company'] == company and row['source'] in ('greenhouse', 'lever', 'ashby')
+    if parsed:
+        return (parsed[0], parsed[1].lower(), _region(row['url'])) == (board[0], str(board[1]).lower(), board[2])
+    return row['company'] == company and row['source'] == board[0]
+
+
 def mark_missing_inactive(conn, company: str, seen_ids: set[str], board=None) -> int:
-    rows = conn.execute("SELECT id, url FROM jobs WHERE company=? AND active=1 AND source IN "
-                        "('greenhouse','lever','ashby')", (company,)).fetchall()
-    gone = []
-    for row in rows:
-        parsed = parse_ats_url(row['url'] or '')
-        if board and (not parsed or (*parsed[:2], _region(row['url'])) != board):
-            continue  # No evidence that this posting belongs to the polled board.
-        if row['id'] not in seen_ids:
-            gone.append(row['id'])
+    rows = conn.execute("SELECT id, url, company, source FROM jobs WHERE active=1").fetchall()
+    gone = [row['id'] for row in rows if _on_board(row, company, board) and row['id'] not in seen_ids]
     for jid in gone:
         conn.execute("UPDATE jobs SET active=0 WHERE id=?", (jid,))
         core.log_decision("discover", jid, "inactive", "no longer on the company board")
