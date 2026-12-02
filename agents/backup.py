@@ -27,25 +27,28 @@ def default_dir() -> Path:
     return Path(os.environ.get("JOBBOT_BACKUP_DIR") or Path.home() / "backup" / "jobbot").expanduser()
 
 
-def _command(out: Path, recipient: str | None, passphrase_file: Path | None) -> tuple[list[str], Path]:
+def _command(base: Path, recipient: str | None, passphrase_file: Path | None) -> tuple[list[str], Path, Path]:
+    """(command, final path, partial path). The command writes the partial file."""
     if recipient and recipient.startswith("age1"):
         if not shutil.which("age"):
             raise core.JobbotError("age is not installed (apt install age), or use a gpg key")
-        out = out.with_name(out.name + ".age")
-        return ["age", "-r", recipient, "-o", str(out)], out
+        out = base.with_name(base.name + ".age")
+        partial = out.with_name(out.name + ".partial")
+        return ["age", "-r", recipient, "-o", str(partial)], out, partial
     if not shutil.which("gpg"):
         raise core.JobbotError("gpg is not installed (apt install gnupg)")
-    out = out.with_name(out.name + ".gpg")
-    cmd = ["gpg", "--quiet", "--yes", "--output", str(out)]
+    out = base.with_name(base.name + ".gpg")
+    partial = out.with_name(out.name + ".partial")
+    cmd = ["gpg", "--quiet", "--yes", "--output", str(partial)]
     if recipient:
-        return cmd + ["--encrypt", "--recipient", recipient], out
+        return cmd + ["--encrypt", "--recipient", recipient], out, partial
     cmd += ["--symmetric", "--cipher-algo", "AES256"]
     if passphrase_file:
         mode = stat.S_IMODE(passphrase_file.stat().st_mode)
         if mode & 0o077:
             raise core.JobbotError(f"{passphrase_file} is mode {mode:o}; chmod 600 it first")
         cmd += ["--batch", "--pinentry-mode", "loopback", "--passphrase-file", str(passphrase_file)]
-    return cmd, out
+    return cmd, out, partial
 
 
 def _check_destination(folder: Path) -> None:
@@ -72,28 +75,63 @@ def create(to: Path | None = None, recipient: str | None = None,
     folder.mkdir(parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
-    cmd, out = _command(folder / f"jobbot-data-{stamp}.tar.gz", recipient,
-                        Path(passphrase_file).expanduser() if passphrase_file else None)
-    old_umask = os.umask(0o077)                       # the encrypted file is created mode 600
+    pf = Path(passphrase_file).expanduser() if passphrase_file else None
+    # Encrypt into a .partial file; it is renamed only after the encryptor succeeds.
+    cmd, out, partial = _command(folder / f"jobbot-data-{stamp}.tar.gz", recipient, pf)
+    snapshot = core.DATA / f".private-backup-{stamp}.db"
+    old_umask = os.umask(0o077)                       # every file created here is mode 600
+    proc = None
     try:
+        db = _snapshot(snapshot)
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        live_db = {core.DB_PATH.name, core.DB_PATH.name + "-journal", core.DB_PATH.name + "-wal",
+                   core.DB_PATH.name + "-shm"}
+
+        def keep(t):
+            name = Path(t.name).name
+            in_data = Path(t.name).parent.name == core.DATA.name
+            return None if name.startswith(".private-") or (db and in_data and name in live_db) else t
         try:
             with tarfile.open(fileobj=proc.stdin, mode="w|gz") as tar:
-                tar.add(core.PRIVATE, arcname=core.PRIVATE.name,   # skip half-written temp files
-                        filter=lambda t: None if Path(t.name).name.startswith(".private-") else t)
+                tar.add(core.PRIVATE, arcname=core.PRIVATE.name, filter=keep)
+                if db:   # a consistent copy, even while the dashboard or a run is writing
+                    tar.add(db, arcname=f"{core.PRIVATE.name}/{core.DB_PATH.relative_to(core.PRIVATE)}")
             proc.stdin.close()
         except BrokenPipeError:
             pass
         err = proc.stderr.read().decode(errors="replace")
         code = proc.wait()
+    except BaseException:
+        if proc and proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        partial.unlink(missing_ok=True)
+        raise
     finally:
         os.umask(old_umask)
-    if code or not out.exists() or out.stat().st_size == 0:
-        out.unlink(missing_ok=True)
+        snapshot.unlink(missing_ok=True)
+    if code or not partial.exists() or partial.stat().st_size == 0:
+        partial.unlink(missing_ok=True)
         raise core.JobbotError(f"encryption failed ({cmd[0]} exit {code}): {err.strip()[:300]}")
-    os.chmod(out, 0o600)
+    os.chmod(partial, 0o600)
+    partial.rename(out)
     core.log_decision("backup", None, "created", out.name)
     return out
+
+
+def _snapshot(target: Path) -> Path | None:
+    """SQLite's online backup of the tracker: consistent while others write."""
+    import sqlite3
+    if not core.DB_PATH.exists() or not core.DB_PATH.is_relative_to(core.PRIVATE):
+        return None
+    src = sqlite3.connect(f"file:{core.DB_PATH}?mode=ro", uri=True, timeout=30)
+    dst = sqlite3.connect(target)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    return target
 
 
 def verify(path: Path, passphrase_file: Path | None = None) -> int:
@@ -128,4 +166,5 @@ def plaintext_copies(folder: Path | None = None) -> list[Path]:
 def latest(folder: Path | None = None) -> Path | None:
     folder = folder or default_dir()
     found = [p for p in folder.glob("jobbot-data-*") if p.name.endswith(ENCRYPTED)] if folder.is_dir() else []
+    # .partial files are failed or running backups, never "latest"
     return max(found, key=lambda p: p.stat().st_mtime, default=None)
