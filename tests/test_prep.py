@@ -44,6 +44,7 @@ def test_prep_enforces_evidence_and_writes_packet(job, monkeypatch):
     assert "STAR" in seen["system"] and "sent_resume" in seen["user"]
     assert "F999" not in text and "Invented story" not in text and "Real story" in text
     assert "a quote the posting never says" not in text and '> Posting: "visual-inertial odometry"' in text
+    assert "- **FPGA:** No direct experience; adjacent embedded work. *(no cited evidence" in text
     assert "- [ ] Interviewer backgrounds" in text and path.parent == core.job_dir(job["id"])
 
 
