@@ -22,9 +22,10 @@ Plain software: no AI.
 from __future__ import annotations
 
 import json
+import re
 import shlex
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 
@@ -76,10 +77,16 @@ def fetch_listings(repo: str) -> list[dict]:
     return data
 
 
+TRACKING = re.compile(r"^(utm_\w+|ref|refs|referrer|source|src|gh_src|lever-source|lever-origin|trk|"
+                      r"fbclid|gclid|mc_\w+|_hsenc|_hsmi)$", re.I)
+
+
 def clean_url(url: str) -> str:
-    """Drop Simplify's tracking query so URLs compare equal across runs."""
+    """Drop tracking parameters so URLs compare equal across runs; keep identifying ones
+    (?gh_jid=, ?jobId=, ?pid=), which are often the only thing naming the posting."""
     parts = urlsplit(url)
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    query = sorted((k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True) if not TRACKING.match(k))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
 def candidates(listings: list[dict], targets: dict, cfg: dict, now: float | None = None) -> list[dict]:
