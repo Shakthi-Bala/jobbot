@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The weekly review now reports outcomes: reply, interview and offer counts, median days to first reply, and reply and interview rates by source, pay band, résumé version and role type, with small samples (under 5) marked. Rejections count as replies; role-type matching no longer builds SQL from profile titles.
 - Pick a résumé version (perception, RL, robotics software or ML) for every scored job from posting keywords, title weighted highest, with a manual override (`python jobbot.py version JOB_ID [FAMILY|auto]`, `version --all`) that survives re-scoring. `master --for JOB_ID` renders the chosen one-pager. Stored in new `resume_family` columns, added to existing trackers on connect.
 - Add `python jobbot.py boards [--top N] [--all]`: Greenhouse, Lever and Ashby boards seen on the Simplify lists but not in `companies.yaml`, ranked by target matches, with YAML lines to paste. Companies already configured under a different board are flagged as probably moved.
 - Let a connected assistant add Workday and company-site listings without scraping: the MCP tool `postings_to_add` returns the still-untracked Simplify queue (`out/simplify/needs_description.json`, cleared when empty), the assistant reads each page in its own browser, and `add_job` takes the verbatim text. `add_job` now accepts a requisition ID and refuses bot-check, login-wall and closed-posting pages and non-https URLs. New playbook `workday-postings.md`; `prescreen`, `dedupe`, `doctor` and `fit --top` join the MCP allow-list.
