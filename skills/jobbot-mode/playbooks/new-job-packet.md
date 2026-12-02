@@ -7,7 +7,7 @@
 5. Draft a cover letter if requested or useful, and run unslop on it.
 6. Draft application answers from `answers_bank.yaml` and facts. Mark gaps with `[NEED INPUT]`.
 7. Run `checks/`. On failure, fix and retry, with at most 2 loops.
-8. Run the multi-model review.
+8. Run the accuracy review (labeled `self` in manual mode). Run the advisory critique and editor at most once; recheck any revised draft.
 9. Write the packet, `changes.diff`, and `review.md`. Set status `ready_for_review`.
 10. Stop. You review and submit.
 

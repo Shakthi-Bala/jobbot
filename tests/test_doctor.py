@@ -75,3 +75,13 @@ def test_outdated_pre_push_hook_warns(tmp_path):
     hook = tmp_path / ".git/hooks/pre-push"
     hook.write_text(hook.read_text().replace(' --remote "$1"', ""))
     assert any(level == doctor.WARN and "outdated" in msg for level, _, msg in doctor.hooks(tmp_path))
+
+
+def test_doctor_reports_missing_ready_packet_without_creating_it(job):
+    conn = core.connect()
+    core.set_status(conn, job['id'], 'ready_for_review')
+    d = core.job_dir(job['id'], conn, create=False)
+    assert not d.exists()
+    assert any(area == 'packets' and '1 lack' in message for _, area, message in doctor.tracker())
+    assert not d.exists()
+    assert core.get_job(conn, job['id'])['status'] == 'ready_for_review'

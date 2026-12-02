@@ -210,15 +210,29 @@ def tracker() -> list[tuple[str, str, str]]:
     if not core.DB_PATH.exists():
         return [(WARN, "tracker", "no tracker yet (python jobbot.py init)")]
     try:
-        conn = sqlite3.connect(f"file:{core.DB_PATH}?mode=ro", uri=True)
+        conn = sqlite3.connect(core.DB_PATH.resolve().as_uri() + "?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
         result = conn.execute("PRAGMA quick_check").fetchone()[0]
         counts = dict(conn.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status").fetchall())
+        missing_drafts = missing_archives = 0
+        for (job_id,) in conn.execute("SELECT id FROM jobs WHERE status='ready_for_review'"):
+            draft = core.job_dir(job_id, conn, create=False)
+            if not all((draft / name).is_file() for name in ('meta.json', 'resume.pdf', 'answers.md')):
+                missing_drafts += 1
+            archive = conn.execute("SELECT path FROM documents WHERE job_id=? AND kind='resume' "
+                                   "ORDER BY version DESC, id DESC LIMIT 1", (job_id,)).fetchone()
+            if archive is None or not core.private_path(archive[0]).is_file():
+                missing_archives += 1
         conn.close()
     except sqlite3.Error as e:
         return [(FAIL, "tracker", f"tracker.db cannot be read: {e}")]
     if result != "ok":
         return [(FAIL, "tracker", f"tracker.db integrity check: {result}")]
     out = [(OK, "tracker", f"{sum(counts.values())} job(s); {counts.get('discovered', 0)} not scored yet")]
+    if missing_drafts or missing_archives:
+        out.append((WARN, "packets", f"{missing_drafts} ready-for-review job(s) lack current packet files; "
+                    f"{missing_archives} lack their latest archived resume. Restore from backup or rebuild; "
+                    "do not record an application against missing bytes."))
     pending = core.pending_tasks()
     if pending:
         out.append((WARN, "tasks", f"{len(pending)} manual-mode task(s) waiting in {core.tasks_dir()}"))
