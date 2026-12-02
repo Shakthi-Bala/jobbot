@@ -1,0 +1,6 @@
+[run]
+source = agents, checks, jobbot, run_daily
+omit = */__init__.py
+
+[report]
+show_missing = false
