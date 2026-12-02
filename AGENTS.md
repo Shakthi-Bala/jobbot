@@ -52,6 +52,10 @@ does not authorize sending, uploading, applying or marking anything as sent.
 6. Inspect document checks and the actual PDF. The built-in reader panel is
    text-only; do not claim it inspected page images.
 
+With the jobbot MCP server connected (`python jobbot.py mcp-config`), use its
+`pending_tasks`, `read_task` and `answer_task` tools instead of editing files, and
+its `run` tool to rerun the paused command.
+
 A user can begin with: “Read AGENTS.md and answer the pending tasks in ~/jobbot-data/out/tasks.
 Validate the answers and rerun the paused command. Report any evidence gaps.”
 

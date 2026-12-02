@@ -20,6 +20,7 @@
     python jobbot.py gaps [JOB_ID ...] [--top N] [--summary]   what you're missing, highest pay first
     python jobbot.py ingest URL [URL ...]       add postings by ATS URL (manual-mode web search)
     python jobbot.py tasks [--check]           manual mode: pending assistant tasks
+    python jobbot.py mcp | mcp-config          MCP server for Claude Desktop / Claude Code
     python jobbot.py master [--draft] [--family F]   master resume; F = perception|rl|robotics_swe|ml
     python jobbot.py sheet                     refresh data/applications.xlsx (keeps your Applied?/Notes)
     python jobbot.py privacy [--install-hook]  refuse to commit/push if tracked files contain your personal details
@@ -97,6 +98,23 @@ def cmd_simplify(a):
     print(f"{len(r['new_ids'])} new job(s) added")
     _print_jobs(r['new_ids'])
     _pending_note()
+
+
+def cmd_mcp(_):
+    from agents import mcp_server
+    mcp_server.serve()
+
+
+def cmd_mcp_config(_):
+    import json
+    from agents import mcp_server
+    cfg = mcp_server.client_config()
+    server = cfg["mcpServers"]["jobbot"]
+    print("Claude Desktop: merge into claude_desktop_config.json\n")
+    print(json.dumps(cfg, indent=2))
+    print("\nClaude Code:\n")
+    env = "".join(f" -e {k}={shlex.quote(v)}" for k, v in server.get("env", {}).items())
+    print(f"claude mcp add jobbot{env} -- {shlex.join([server['command'], *server['args']])}")
 
 
 def cmd_gmail_auth(_):
@@ -386,6 +404,8 @@ def main(argv=None):
     s.add_argument('--staged', action='store_true', help='scan staged files (pre-commit hook)')
     s = sub.add_parser('migrate-private', help='move personal files out of the code checkout')
     s.set_defaults(fn=cmd_migrate_private); s.add_argument('--dry-run', action='store_true')
+    sub.add_parser("mcp", help="serve jobbot tools over MCP (stdio)").set_defaults(fn=cmd_mcp)
+    sub.add_parser("mcp-config", help="print MCP client configuration").set_defaults(fn=cmd_mcp_config)
     s = sub.add_parser("tasks"); s.set_defaults(fn=cmd_tasks)
     s.add_argument("--check", action="store_true")
 

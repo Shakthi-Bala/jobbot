@@ -76,6 +76,8 @@ Open your coding assistant in this repository and type:
 
 [AGENTS.md](AGENTS.md) documents the task/answer protocol and skill router; [CLAUDE.md](CLAUDE.md) points Claude Code to the same instructions. The assistant may need several rounds as later writing and review tasks are queued. Missing evidence requires your input.
 
+**MCP tools.** `python jobbot.py mcp-config` prints the setup for Claude Desktop and the `claude mcp add` command for Claude Code. The assistant then gets jobbot tools: list jobs, read a job, read and answer pending tasks (answers are validated against each task's schema before they are saved), add a pasted posting, and run discovery, fit, packets, checks, outreach drafts and gaps. Marking applied, sent or an outcome, approving wording and the spreadsheet are not exposed. The server needs no extra packages.
+
 **API mode** calls the Anthropic API. Set `mode: api` in `models.yaml` and provide `ANTHROPIC_API_KEY` in the process environment. Model identifiers must be available to your account. The built-in API adapter currently supports Anthropic models; other providers are not connected.
 
 Task files and application packets contain candidate information. In either mode, the model service or coding assistant used to answer a task receives its contents.
