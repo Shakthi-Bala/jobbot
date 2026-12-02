@@ -11,7 +11,8 @@ The keeper is the row with application history, else a fetchable ATS link (packe
 the live posting through it), else any posting link, else a fit score, else the earliest. Its blanks are filled from the others; fit, documents,
 actions, follow-ups and contacts move to it. A group where more than one row has
 documents or recorded actions is reported, never merged: that needs your judgment.
-Discovery merges strong matches (same posting or requisition) automatically.
+Strong matches (same posting or requisition) merge automatically, also during discovery;
+likely ones only with `dedupe --likely` after you check the dry run.
 Plain software: no AI.
 """
 from __future__ import annotations
@@ -23,9 +24,22 @@ FILL = ("req_id", "url", "posted_at", "deadline", "raw_text", "raw_html", "parse
 
 
 def _loc_key(location: str) -> set[str]:
-    """First word of each listed place: 'Boston, MA; Remote US' -> {'boston', 'remote'}."""
+    """The city (or remote scope) of each listed place:
+    'Boston, MA; Remote US' -> {'boston', 'remote us'}; 'San Jose, CA' != 'San Diego, CA'."""
     parts = [p for p in (location or "").replace("|", ";").split(";") if p.strip()]
-    return {core.normalize(p).split()[0] for p in parts if core.normalize(p)}
+    keys = set()
+    for p in parts:
+        norm = core.normalize(p)
+        if norm:
+            keys.add(norm if norm.startswith("remote") else core.normalize(p.split(",")[0]))
+    return keys
+
+
+def _url_key(url: str | None):
+    if not url:
+        return None
+    from .simplify import clean_url
+    return discover.posting_key(url) or clean_url(url).rstrip("/").lower()
 
 
 def _same(a, b) -> str | None:
@@ -35,6 +49,9 @@ def _same(a, b) -> str | None:
     ra, rb = (str(x["req_id"] or "").strip() for x in (a, b))
     if (ka and kb and ka != kb) or (ra and rb and ra != rb):
         return None
+    ua, ub = _url_key(a["url"]), _url_key(b["url"])
+    if ua and ub and ua != ub and not (ka and kb):
+        return None                                    # two different posting pages
     if ka and kb:
         return "strong"
     if discover.company_key(a["company"] or "") != discover.company_key(b["company"] or ""):
@@ -121,7 +138,8 @@ def merge_group(conn, rows) -> str:
     return keep["id"]
 
 
-def run(conn=None, dry_run: bool = False, strong_only: bool = False) -> dict:
+def run(conn=None, dry_run: bool = False, strong_only: bool = False, likely: bool = False) -> dict:
+    """Merge strong matches; likely ones (same company, title and city) only with `likely`."""
     conn = conn or core.connect()
     merged, skipped = [], []
     for g in find_groups(conn, strong_only):
@@ -132,6 +150,9 @@ def run(conn=None, dry_run: bool = False, strong_only: bool = False) -> dict:
                 "sources": sorted({r["source"] or "?" for r in rows})}
         if len(busy) > 1:
             skipped.append(item | {"reason": "more than one has documents or recorded actions"})
+            continue
+        if g["strength"] == "likely" and not likely and not dry_run:
+            skipped.append(item | {"reason": "likely match; check it, then rerun with --likely"})
             continue
         if not dry_run:
             item["kept"] = merge_group(conn, rows)
