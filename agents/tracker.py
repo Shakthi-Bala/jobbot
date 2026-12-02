@@ -191,6 +191,14 @@ def draft_nudges() -> list[str]:
     return paths
 
 
+def missing_packet_files(conn, job_id: str, folder: Path) -> tuple[bool, bool]:
+    draft_missing = not all((folder / name).is_file() for name in ('meta.json', 'resume.pdf', 'answers.md'))
+    archive = conn.execute("SELECT path FROM documents WHERE job_id=? AND kind='resume' "
+                           "ORDER BY version DESC, id DESC LIMIT 1", (job_id,)).fetchone()
+    archive_missing = not archive or not archive[0] or not core.private_path(archive[0]).is_file()
+    return draft_missing, archive_missing
+
+
 def packet_queues(conn) -> tuple[list[dict], list[dict]]:
     """Read readiness consistently, including packets made before the status fix."""
     ready: list[dict] = []
@@ -199,8 +207,11 @@ def packet_queues(conn) -> tuple[list[dict], list[dict]]:
                             "AND status IN ('ready_for_review','needs_input')"):
         folder = core.job_dir(row['id'], conn, create=False)
         count = core.unanswered_questions(folder)
-        item = {**dict(row), 'folder': folder.name, 'unanswered': count}
-        (needs if count or row['status'] == 'needs_input' else ready).append(item)
+        missing = row['status'] == 'ready_for_review' and any(missing_packet_files(conn, row['id'], folder))
+        issue = ('Packet files missing — restore or rebuild' if missing else
+                 f'{count} unanswered application question(s)' if count else 'see packet findings')
+        item = {**dict(row), 'folder': folder.name, 'unanswered': count, 'issue': issue}
+        (needs if missing or count or row['status'] == 'needs_input' else ready).append(item)
     return ready, needs
 
 
@@ -224,9 +235,8 @@ def daily_log(new_ids: list[str], packets: list[dict]) -> str:
     ready, needs = packet_queues(conn)
     lines += [f"- {r['title']}, {r['company']}: out/{r['folder']}/" for r in ready] or ['- none']
     lines += ['', '## Packets that need your input', '']
-    lines += [f"- `{r['id']}`: {r['title']}, {r['company']} — " + (
-        f"{r['unanswered']} unanswered application question(s)" if r['unanswered'] else 'see packet findings')
-        for r in needs] or ['- none']
+    lines += [f"- `{r['id']}`: {r['title']}, {r['company']} — {r['issue']}"
+              for r in needs] or ['- none']
     reported = {r['id'] for r in needs}
     stuck = [p for p in packets if p.get('status') != 'ready_for_review' and p['job_id'] not in reported]
     if stuck:

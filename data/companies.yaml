@@ -31,7 +31,7 @@ companies:
   - {name: "Ambi Robotics", ats: lever, slug: ambirobotics, industry: warehouse robotics}
   - {name: "Nimble Robotics", ats: greenhouse, slug: nimblerobotics, industry: warehouse robotics}
   - {name: "Formic", ats: greenhouse, slug: formic, industry: industrial automation}
-  - {name: "Carbon Robotics", ats: greenhouse, slug: carbonrobotics, industry: ag robotics}
+  - {name: "Carbon Robotics", ats: ashby, slug: carbon-robotics, industry: ag robotics}
   - {name: "Diligent Robotics", ats: greenhouse, slug: diligentrobotics, industry: service robots}
   # --- Medical / neurotech robotics
   - {name: "Neuralink", ats: greenhouse, slug: neuralink, industry: neurotech robotics}

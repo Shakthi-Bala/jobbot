@@ -61,6 +61,24 @@ def test_requirements_parsing(tmp_path):
     assert not any("pyyaml" in r[2] for r in out)
 
 
+def test_package_checks_respect_markers_and_version_specifiers(tmp_path, monkeypatch):
+    (tmp_path / 'requirements.txt').write_text(
+        'platform-pkg>=1; python_version < "3.12"\n'
+        'platform-pkg>=4; python_version >= "3.12"\n'
+        'test-pkg>=2,!=2.1\n'
+    )
+    monkeypatch.setattr(doctor.md, 'version', {'platform-pkg': '1.5', 'test-pkg': '2.1'}.__getitem__)
+    from packaging.markers import Marker
+
+    evaluate = Marker.evaluate
+    def failures(python):
+        monkeypatch.setattr(Marker, 'evaluate', lambda self: evaluate(self, {'python_version': python}))
+        return [message for level, _, message in doctor.packages(tmp_path) if level == doctor.FAIL]
+
+    assert failures('3.10') == ['test-pkg 2.1 does not satisfy !=2.1,>=2']
+    assert 'platform-pkg 1.5 does not satisfy >=4' in failures('3.12')
+
+
 def test_tracker_counts(env):
     core.connect().close()
     assert doctor.tracker()[0][0] == doctor.OK

@@ -161,6 +161,50 @@ def test_packet_missing_answers_visible_and_can_return_to_ready(job, monkeypatch
         assert not tracker.packet_queues(conn)[1]
 
 
+def test_cached_ready_packet_restores_archive_without_redrafting(job, monkeypatch):
+    jid = job['id']
+    with closing(core.connect()) as conn:
+        _shortlist(conn, jid)
+        parsed = json.loads(job['parsed_json'])
+        parsed['application_questions'] = []
+        conn.execute('UPDATE jobs SET parsed_json=? WHERE id=?', (core.dumps(parsed), jid))
+        conn.commit()
+        monkeypatch.setattr(tailor, 'draft', lambda *a: good_packet())
+        monkeypatch.setattr(tailor, 'unslop', lambda paragraphs, profile: paragraphs)
+        first = packet.build(jid, offline=True, skip_review=True)
+        assert first['status'] == 'ready_for_review'
+        doc, = tracker.resume_versions(conn, jid)
+        archive = core.private_path(doc['path'])
+        archive.unlink()
+        monkeypatch.setattr(tailor, 'draft', lambda *a: pytest.fail('packet should use its checkpoint'))
+        assert packet.build(jid, offline=True, skip_review=True) == first
+        assert core.sha256_file(archive) == doc['sha256']
+        assert [row['id'] for row in tracker.resume_versions(conn, jid)] == [doc['id']]
+        assert tracker.packet_queues(conn)[0][0]['id'] == jid
+
+
+@pytest.mark.parametrize('missing', ['draft', 'archive'])
+def test_missing_packet_files_are_not_reported_as_ready(job, missing):
+    jid = job['id']
+    with closing(core.connect()) as conn:
+        core.set_status(conn, jid, 'ready_for_review')
+        folder = core.job_dir(jid, conn)
+        (folder / 'meta.json').write_text(json.dumps({'job_id': jid}))
+        for name in ('resume.pdf', 'answers.md'):
+            (folder / name).write_text('fixture')
+        core.record_document(conn, jid, 'resume', folder / 'resume.pdf')
+        assert tracker.packet_queues(conn)[0][0]['id'] == jid
+        if missing == 'draft':
+            (folder / 'answers.md').unlink()
+        else:
+            core.private_path(tracker.resume_versions(conn, jid)[0]['path']).unlink()
+        ready, needs = tracker.packet_queues(conn)
+        assert not ready and needs[0]['id'] == jid
+        assert 'restore or rebuild' in needs[0]['issue']
+        assert 'Packets ready for your review\n\n- none' in tracker.daily_log([], [])
+        assert core.get_job(conn, jid)['status'] == 'ready_for_review'
+
+
 @pytest.mark.parametrize('ceiling', [0, 60000])
 def test_pay_only_ats_refresh_blocks_packets_and_recovers_when_pay_unlisted(env, monkeypatch, ceiling):
     post = discover._greenhouse_job('example', {'id': 42, 'title': 'Engineer', 'content': 'Build robots.'})

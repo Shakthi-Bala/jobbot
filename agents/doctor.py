@@ -17,6 +17,9 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+
 from . import core
 
 OK, WARN, FAIL = "ok", "warn", "FAIL"
@@ -24,36 +27,32 @@ OPTIONAL = {"google-api-python-client", "google-auth-oauthlib", "typst"}   # fea
 SOON_DAYS = 14
 
 
-def _requirements(path: Path) -> list[tuple[str, str]]:
+def _requirements(path: Path) -> list[Requirement]:
     reqs = []
     for line in path.read_text().splitlines() if path.exists() else []:
         line = line.split("#", 1)[0].strip()
-        m = re.match(r"([A-Za-z0-9_.\-]+)\s*(?:>=\s*([\w.]+))?", line)
-        if m:
-            reqs.append((m.group(1), m.group(2) or ""))
+        if line:
+            req = Requirement(line)
+            if req.marker is None or req.marker.evaluate():
+                reqs.append(req)
     return reqs
-
-
-def _version_tuple(v: str) -> tuple:
-    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
 
 
 def packages(root: Path | None = None) -> list[tuple[str, str, str]]:
     root = root or core.ROOT
     out = []
-    for name, minimum in _requirements(root / "requirements.txt") + _requirements(root / "requirements-dev.txt"):
-        if name.lower() in {"pillow", "pypdfium2"}:       # documentation recording only
-            continue
+    for req in _requirements(root / "requirements.txt"):
+        name = canonicalize_name(req.name)
         try:
             have = md.version(name)
         except md.PackageNotFoundError:
             level = WARN if name in OPTIONAL else FAIL
             out.append((level, "packages", f"{name} is not installed (pip install -r requirements.txt)"))
             continue
-        if minimum and _version_tuple(have) < _version_tuple(minimum):
-            out.append((FAIL, "packages", f"{name} {have} is older than the required {minimum}"))
+        if req.specifier and not req.specifier.contains(have, prereleases=True):
+            out.append((FAIL, "packages", f"{name} {have} does not satisfy {req.specifier}"))
     lock = root / "requirements.lock"
-    if lock.exists():
+    if sys.version_info[:2] == (3, 12) and lock.exists():
         pinned = dict(re.findall(r"^([A-Za-z0-9_.\-]+)==([^\s;\\]+)", lock.read_text(), re.M))
         drift = []
         for name, want in pinned.items():
@@ -207,6 +206,8 @@ def hooks(root: Path | None = None) -> list[tuple[str, str, str]]:
 
 
 def tracker() -> list[tuple[str, str, str]]:
+    from .tracker import missing_packet_files
+
     if not core.DB_PATH.exists():
         return [(WARN, "tracker", "no tracker yet (python jobbot.py init)")]
     try:
@@ -217,12 +218,9 @@ def tracker() -> list[tuple[str, str, str]]:
         missing_drafts = missing_archives = 0
         for (job_id,) in conn.execute("SELECT id FROM jobs WHERE status='ready_for_review'"):
             draft = core.job_dir(job_id, conn, create=False)
-            if not all((draft / name).is_file() for name in ('meta.json', 'resume.pdf', 'answers.md')):
-                missing_drafts += 1
-            archive = conn.execute("SELECT path FROM documents WHERE job_id=? AND kind='resume' "
-                                   "ORDER BY version DESC, id DESC LIMIT 1", (job_id,)).fetchone()
-            if archive is None or not core.private_path(archive[0]).is_file():
-                missing_archives += 1
+            draft_missing, archive_missing = missing_packet_files(conn, job_id, draft)
+            missing_drafts += draft_missing
+            missing_archives += archive_missing
         conn.close()
     except sqlite3.Error as e:
         return [(FAIL, "tracker", f"tracker.db cannot be read: {e}")]

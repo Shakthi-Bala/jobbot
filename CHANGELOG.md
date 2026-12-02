@@ -6,6 +6,7 @@
 - Preserve manual skips across scoring and drafting until explicitly undone. Show unanswered application questions in the needs-input queue, CLI, dashboard, and daily report.
 - Apply the salary floor on posting refresh and before drafting, including pay-only changes and structured zero ceilings. Unknown pay remains eligible.
 - Report scored, pending, stale, and failed fit work consistently in the CLI and daily runner. Reinstall the timer to treat manual-task exit 3 as an expected pause in systemd.
+- Use Carbon Robotics' Ashby board, honor Python dependency markers in `doctor`, and move packets with missing files out of the ready queue without changing their recorded history.
 
 ## 1.1.0 — 2026-12-02
 
