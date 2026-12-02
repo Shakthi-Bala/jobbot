@@ -88,7 +88,7 @@ def numeric_text(text: str, *, contextual: bool = False) -> str:
                 r'(?:\s+[A-Za-z-]+){1,3}\s+per\b', remainder, re.I) and not unit
             if distributive or not (total + group >= 20 or decimal or unit or count_noun(remainder)
                     or leading_count(prefix) or re.search(r'\btop[\s\-‐‑–]*$', prefix, re.I)
-                    or re.match(r'\s+dozen\b', remainder, re.I)):
+                    or re.match(r'[\s\-‐‑–]+(?:dozen|fold)\b', remainder, re.I)):
                 return match[0]
         return str(total + group) + decimal
     text = _NUMBER_IDIOMS_RE.sub(' ', text or '')
@@ -109,6 +109,11 @@ def numeric_text(text: str, *, contextual: bool = False) -> str:
     text = _WORD_NUMBER_RE.sub(convert, text)
     text = re.sub(r'\btop[\s\-‐‑–]+(\d+)\b(?![\d.]|\s*(?:%|percent\b))', r'\1 rank', text, flags=re.I)
     text = re.sub(r'\b(\d+)(?=\s+among\b)', r'\1 rank', text, flags=re.I)
+    # Normalize explicit factors without treating units like x86 as claims.
+    text = re.sub(r'(?<![\w])(?:[x×]\s*)(\d+(?:\.\d+)?)(?![\w.])', r'\1x', text, flags=re.I)
+    text = re.sub(r'(?<!\w)(\d+(?:\.\d+)?)[\s\-‐‑–]*fold\b', r'\1x', text, flags=re.I)
+    text = re.sub(r'(?<!\w)([½¼¾⅓⅔])(?!\w)', lambda m: {
+        '½': '0.5x', '¼': '0.25x', '¾': '0.75x', '⅓': '0.333333333333x', '⅔': '0.666666666667x'}[m[0]], text)
     # Lowercase m is metres unless attached to an explicit currency amount.
     text = re.sub(r'([$£€]\s*\d+(?:\.\d+)?)m\b', r'\1M', text)
     return _MAGNITUDE_RE.sub(
@@ -175,8 +180,11 @@ def quantities(text: str, *, contextual: bool = False) -> set[tuple[float, str]]
     for word, value in [('dozens', 12), ('hundreds', 100), ('thousands', 1000), ('millions', 1000000)]:
         if re.search(rf'\b{word} of\b', text, re.I):
             out.add((value, 'approximate count'))
-    if re.search(r'\bby half\b', text, re.I):
+    if re.search(r'\b(?:by|in|to) half\b|\bhalf (?:the|as much)\b', text, re.I):
         out.add((0.5, 'factor'))
+    for word, factor in [('double', 2), ('triple', 3), ('quadruple', 4)]:
+        if re.search(rf'\b{word} (?:the|its|their|our)\b', text, re.I):
+            out.add((factor, 'factor'))
     if re.search(r'\b(?:an? )?order of magnitude\b', text, re.I):
         out.add((10, 'factor'))
     return out

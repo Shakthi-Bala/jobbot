@@ -28,7 +28,7 @@ def test_repeated_resume_entries_are_not_rendered_twice(job):
     assert len(content['projects']) == 2
 
 
-def test_rejected_panel_without_actions_stops_after_one_round(job, monkeypatch):
+def test_low_advisory_panel_does_not_block_after_one_round(job, monkeypatch):
     conn = core.connect()
     conn.execute("INSERT INTO fit(job_id,score,decision) VALUES (?,90,'shortlist')", (job['id'],))
     conn.commit()
@@ -42,7 +42,7 @@ def test_rejected_panel_without_actions_stops_after_one_round(job, monkeypatch):
         return {'done': False, 'revisions': [], 'plan': {'needs_new_evidence': []}}
     monkeypatch.setattr(panel, 'run', verdict)
     result = packet.build(job['id'], offline=True)
-    assert result['status'] == 'needs_input'
+    assert result['status'] == 'ready_for_review'
     assert len(calls) == 1
 
 

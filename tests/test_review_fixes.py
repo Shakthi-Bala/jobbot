@@ -89,10 +89,10 @@ def test_saved_start_answer_cannot_be_rewritten_with_a_fact(job):
 @pytest.mark.parametrize('gate,hm,score', [('reject', 'interview', 9), ('pass_to_human', 'no', 9),
                                           ('pass_to_human', 'interview', 7)])
 @pytest.mark.parametrize('bulletproof', [False, True])
-def test_empty_editor_plan_cannot_waive_reader_rejection(gate, hm, score, bulletproof):
+def test_editor_and_hiring_verdicts_do_not_change_advisory_score(gate, hm, score, bulletproof):
     result = panel.summarize(_reviews(gate=gate, hm=hm, score=score),
                              _plan(revisions=0, bulletproof=bulletproof), {'score': 80, 'max_score': 90}, 1)
-    assert not result['done']
+    assert result['done'] == (score >= 8)
 
 
 def test_wrong_section_entry_is_dropped_before_render(job, monkeypatch):

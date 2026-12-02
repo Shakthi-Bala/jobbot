@@ -10,7 +10,6 @@ cleared. Writes out/<job>/interview_prep.md.
 """
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 

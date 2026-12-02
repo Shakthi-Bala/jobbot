@@ -124,3 +124,10 @@ def test_detached_packet_question_check_does_not_require_tracker_row(env, tmp_pa
     (tmp_path / 'meta.json').write_text(json.dumps({'job_id': 'nonexistent'}))
     (tmp_path / 'answers.tagged.md').write_text('## Q: I led 999 engineers\n- Built software [F003]\n')
     assert numbers_match.check(tmp_path)
+
+
+@pytest.mark.parametrize('claim', ['Cut runtime in half', 'Improved ten-fold', 'Improved x10',
+                                    'Reduced runtime to ½', 'Can double the throughput'])
+def test_alternate_factors_are_claims(env, tmp_path, claim):
+    (tmp_path / 'cover_letter.tagged.md').write_text(f'{claim} [F004]\n')
+    assert numbers_match.check(tmp_path)

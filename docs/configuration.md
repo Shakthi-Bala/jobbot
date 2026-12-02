@@ -19,7 +19,7 @@ Run `python jobbot.py init`, then replace the illustrative content in `data/prof
 
 Store more evidence in the profile than will fit on a résumé. The writer selects relevant entries for each posting. A metric set to `null` is unavailable; do not replace it with an estimate. Distinguish completed evaluations from ongoing tests and planned submissions from published papers.
 
-For team projects, state what you personally implemented. For benchmarks, record the dataset, split, baseline, measurement scope, and limitations. Keep confidential results out of material supplied to the writer.
+For team projects, state what you personally implemented. For benchmarks, record the dataset, split, baseline, measurement scope, and limitations. Use structured metrics, e.g. `metrics: {validation_miou: {value: 72, unit: "%", aliases: ["mIoU"]}}`. In claims that cite that fact, use the matching metric name and unit. A fact can specify `caveats: ["held-out", "synthetic"]`; each cited claim must retain those phrases. `disclosure: private` excludes the fact from resume drafting and blocks its use in tagged claims. Keep confidential results out of material supplied to model services.
 
 ## Résumé and cover-letter preferences
 
@@ -57,7 +57,7 @@ List papers under `publications` (see the commented example in `data/profile.exa
 
 Every résumé follows the result-framing rules in `agents/tailor.py` (`RESULT_FRAMING_GUIDANCE`) and `skills/tailor/SKILL.md`: pending results and placeholders stay off the page, unfamiliar metrics carry their definition and comparator, task-only bullets need a supported outcome or a recorded evidence request, research projects lead with the idea, and the idea is claimed only when a fact establishes it. The `pending_results` check fails a packet that prints a placeholder or an in-progress evaluation as a result.
 
-Use `resume_disclosure_constraints` to record wording or disclosure boundaries. Source facts still need to be suitable for the model service you use. Review the final PDF and extracted text after a configuration change.
+Use `resume_disclosure_constraints` for editorial guidance, and `resume_disclosure_forbidden_phrases` (a list) to reject literal phrases in outgoing drafts. A phrase check does not detect every paraphrase. Source facts still need to be suitable for the model service you use. Review the final PDF and extracted text after a configuration change.
 
 ## Reusable wording and master résumés
 

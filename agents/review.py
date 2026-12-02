@@ -119,6 +119,10 @@ def review(conn, job_id: str, d: Path, check_results: dict[str, list[str]],
     return judgment
 
 
+def mode(skipped: bool = False) -> str:
+    return 'skipped' if skipped else 'self' if core.is_manual() else 'model'
+
+
 def write_review(d: Path, job, parsed: dict, judgment: LeadJudgment, reports,
                  check_results: dict, outreach: bool) -> Path:
     labels = [label for label, _ in reports]
@@ -126,6 +130,7 @@ def write_review(d: Path, job, parsed: dict, judgment: LeadJudgment, reports,
                "dismissed": "Dismissed"}
     lines = [f"# Review: {job['title']} at {job['company']}", "",
              f"**Intent:** {intent(job, parsed)}", "",
+             f"**Review mode:** `{mode()}`" + (" (not independent)" if core.is_manual() else ""), "",
              f"**Reviewers:** {', '.join(labels)}", "", f"**Overall:** {judgment.overall}", "",
              "## Checks", ""]
     for name, probs in check_results.items():

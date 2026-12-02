@@ -210,3 +210,29 @@ def test_dimensional_labels_do_not_hide_unsupported_performance_numbers(packet):
     problems = numbers_match.check(packet)
     assert any('(45)' in p for p in problems)
     assert not any('(3,' in p or '(3)' in p for p in problems)
+
+
+def test_detached_resume_must_cite_the_correct_entry(env, tmp_path):
+    from checks import fact_ids
+    (tmp_path / 'resume.tagged.md').write_text('## Experience\n### An entry [X001]\n- Wording [F002]\n')
+    assert 'outside' in fact_ids.check(tmp_path)[0]
+
+
+def test_structured_metric_caveats_and_disclosure(env, tmp_path, monkeypatch):
+    from checks import disclosure, fact_ids, numbers_match
+    profile = core.load_profile()
+    fact = next(f for f in profile['facts'] if f['id'] == 'F002')
+    fact['metrics'] = {'validation_miou': {'value': 72, 'unit': '%', 'aliases': ['mIoU']}}
+    fact['caveats'] = ['held-out', 'synthetic']
+    profile['preferences']['resume_disclosure_forbidden_phrases'] = ['internal codename']
+    monkeypatch.setattr(core, 'load_profile', lambda: profile)
+    claim = tmp_path / 'cover_letter.tagged.md'
+    claim.write_text('Reached 72% validation mIoU [F002]')
+    assert not numbers_match.check(tmp_path)
+    assert 'caveat' in fact_ids.check(tmp_path)[0]
+    claim.write_text('Reached 72% mIoU on held-out synthetic images [F002]')
+    assert not fact_ids.check(tmp_path) and not numbers_match.check(tmp_path)
+    (tmp_path / 'cover_letter.md').write_text('Internal Codename')
+    assert disclosure.check(tmp_path)
+    fact['disclosure'] = 'private'
+    assert 'non-disclosable' in fact_ids.check(tmp_path)[0]

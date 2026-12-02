@@ -205,7 +205,7 @@ def test_manual_review_resumes_the_same_artifacts(job, monkeypatch):
     assert json.loads((d / 'meta.json').read_text())['version'] == version
 
 
-def test_panel_revision_limit_requires_human_input(job, monkeypatch):
+def test_panel_makes_at_most_one_advisory_revision(job, monkeypatch):
     shortlist(job)
     monkeypatch.setattr(tailor, 'draft', lambda *args: good_packet())
     monkeypatch.setattr(tailor, 'unslop', lambda paragraphs, profile: paragraphs)
@@ -216,8 +216,8 @@ def test_panel_revision_limit_requires_human_input(job, monkeypatch):
         return {'done': False, 'revisions': ['Improve the evidence description']}
     monkeypatch.setattr(pipeline.panel, 'run', reject)
     result = pipeline.build(job['id'], offline=True)
-    assert result['status'] == 'needs_input' and rounds == [1, 2, 3]
-    assert 'Review panel still requests' in (core.job_dir(job['id']) / 'open_issues.md').read_text()
+    assert result['status'] == 'ready_for_review' and rounds == [1]
+    assert not (core.job_dir(job['id']) / 'open_issues.md').exists()
 
 
 def test_panel_stops_without_redrafting_when_only_new_evidence_can_meet_target(job, monkeypatch):
@@ -229,8 +229,8 @@ def test_panel_stops_without_redrafting_when_only_new_evidence_can_meet_target(j
     monkeypatch.setattr(pipeline.panel, 'run', lambda *a: {
         'done': False, 'revisions': [], 'plan': {'needs_new_evidence': ['Held-out accuracy']}})
     result = pipeline.build(job['id'], offline=True)
-    assert result['status'] == 'needs_input' and drafts == [1]
-    assert 'new evidence required: Held-out accuracy' in (core.job_dir(job['id']) / 'open_issues.md').read_text()
+    assert result['status'] == 'ready_for_review' and drafts == [1]
+    assert not (core.job_dir(job['id']) / 'open_issues.md').exists()
 
 
 def test_daily_run_resumes_drafted_and_reviewed_jobs(job, monkeypatch):
@@ -378,6 +378,7 @@ def test_manual_mode_completes_real_review_and_panel(job, monkeypatch):
     monkeypatch.setattr(tailor, 'unslop', lambda paragraphs, profile: paragraphs)
     reviews = _reviews()
     answers = {type(v).__name__: v.model_dump() for v in reviews.values()}
+    answers['PanelCritique'] = {name: v.model_dump() for name, v in reviews.items()}
     answers['LeadJudgment'] = {'findings': [], 'overall': 'Ready for human review'}
     answers['RevisionPlan'] = _plan(revisions=0, bulletproof=True).model_dump()
     for _ in range(5):
@@ -392,6 +393,7 @@ def test_manual_mode_completes_real_review_and_panel(job, monkeypatch):
     else:
         pytest.fail('Manual review/panel did not converge after answering all queued tasks')
     assert result['status'] == 'ready_for_review' and len(calls) == 1
+    assert result['review_mode'] == 'self'
     state = json.loads((core.job_dir(job['id']) / 'packet_state.json').read_text())
     assert state['phase'] == 'complete' and state['panel_round'] == 1
 

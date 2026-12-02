@@ -13,7 +13,6 @@ sys.path.insert(0, str(core.ROOT))
 from checks import run_all  # noqa: E402
 
 MAX_FIX_LOOPS = 2
-MAX_PANEL_ROUNDS = 3
 RECORDED_STATUSES = ("applied", "responded", "interview", "rejected", "offer", "closed")
 ARTIFACTS = ("meta.json", "resume.json", "resume.pdf", "resume.tagged.md",
              "cover_letter.pdf", "cover_letter.md", "cover_letter.tagged.md", "cover_letter.json",
@@ -171,29 +170,25 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
                                        for f in state["blocking"]], phase="draft")
                 _save(state_path, state)
                 continue
-            if skip_review or skip_panel:
+            if skip_review or skip_panel or state["panel_round"]:
                 break
             state.update(panel_round=state["panel_round"] + 1, phase="panel")
             _save(state_path, state)
 
         if state["phase"] == "panel":
-            verdict = panel.run(conn, job_id, d, state["panel_round"])
-            if verdict["done"]:
+            try:
+                verdict = panel.run(conn, job_id, d, state["panel_round"])
+            except core.ManualTaskPending:
+                raise
+            except core.JobbotError as exc:
+                core.log_decision('panel', job_id, 'advisory_unavailable', str(exc))
+                core.warn(f"advisory critique unavailable: {exc}")
                 break
-            evidence_gaps = verdict.get("plan", {}).get("needs_new_evidence", [])
-            if not verdict["revisions"] and evidence_gaps:
-                state["blocking"] = ["Panel target unmet; new evidence required: " + gap
-                                     for gap in evidence_gaps]
-                break  # re-rendering identical claims cannot supply a missing experiment
-            if not verdict["revisions"]:
-                state['blocking'] = ['Review panel did not approve and supplied no actionable revision']
+            # At most one advisory edit. Only code checks and the accuracy
+            # review judge its result, not an editorial score or prediction.
+            if verdict['done'] or not verdict['revisions']:
                 break
-            if state["panel_round"] >= MAX_PANEL_ROUNDS:
-                state["blocking"] = ["Review panel still requests revisions: " + r
-                                     for r in verdict["revisions"]] or ["Review panel did not approve"]
-                break
-            state.update(feedback=[{"source": "panel", "text": r}
-                                   for r in verdict["revisions"]], phase="draft")
+            state.update(feedback=[{"source": "panel", "text": r} for r in verdict['revisions']], phase="draft")
             _save(state_path, state)
 
     blocking = state["blocking"]
@@ -208,9 +203,10 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
         requested.unlink(missing_ok=True)
         core.set_status(conn, job_id, "ready_for_review")
         core.log_decision("packet", job_id, "ready_for_review", "checks passed; "
-                          f"accuracy review skipped={skip_review}; panel skipped={skip_panel or skip_review}; "
+                          f"review_mode: {review.mode(skip_review)}; panel skipped={skip_panel or skip_review}; "
                           f"live verification skipped={offline}; unanswered questions={need_input}")
-        result = {"job_id": job_id, "status": "ready_for_review", "dir": str(d), "need_input": need_input}
+        result = {"job_id": job_id, "status": "ready_for_review", "dir": str(d), "need_input": need_input,
+                  "review_mode": review.mode(skip_review)}
     state.update(phase="complete", result=result, manifest=_manifest(d),
                  inputs=_inputs(job, requested, skip_review, offline, skip_panel, force))
     _save(state_path, state)
