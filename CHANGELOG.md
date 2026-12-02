@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add `python jobbot.py schedule [--install|--remove]`: a systemd user timer that runs `run_daily.py` daily (default 08:00, `Persistent=true`, default arguments `--no-packets --fit-top 20`). Arguments are restricted to `run_daily.py` flags; the unit sets `JOBBOT_HOME` and unsets the ROS `PYTHONPATH`.
 - Add `requirements.lock`: exact, hash-checked versions of every runtime and development dependency (resolved on Python 3.10, full test suite verified in a clean environment). CI installs it on 3.10 and the newest allowed versions on 3.12; `doctor` warns when the installed packages drift from it.
 - Add `python jobbot.py doctor`: one read-only report on installed packages, PDF renderers, private-folder permissions and location, profile fact references and publications, upcoming or passed `planned_submission` dates, privacy hooks (including a stale interpreter path), tracker integrity, pending tasks and the API key. Exits 1 on any failure.
 - Add a no-AI pre-screen (`python jobbot.py prescreen`) that ranks the unscored backlog by target titles, keywords, profile skills and required years; `fit --top N` and `run_daily.py --fit-top N` score only the best N, so model calls go to the strongest matches. It orders work and never skips a job.

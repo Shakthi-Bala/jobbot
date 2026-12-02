@@ -22,6 +22,7 @@
     python jobbot.py gaps [JOB_ID ...] [--top N] [--summary]   what you're missing, highest pay first
     python jobbot.py ingest URL [URL ...]       add postings by ATS URL (manual-mode web search)
     python jobbot.py tasks [--check]           manual mode: pending assistant tasks
+    python jobbot.py schedule [--install [--time HH:MM] [--args A] | --remove]   daily systemd user timer
     python jobbot.py mcp | mcp-config          MCP server for Claude Desktop / Claude Code
     python jobbot.py obsidian [--dry-run]      one Obsidian note per job + a dashboard note
     python jobbot.py master [--draft] [--family F]   master resume; F = perception|rl|robotics_swe|ml
@@ -119,6 +120,27 @@ def cmd_obsidian(a):
     r = obsidian.sync(dry_run=a.dry_run)
     verb = "would write" if a.dry_run else "wrote"
     print(f"{r['notes']} job note(s) in {r['folder']}; {verb} {r['written']} ({r['created']} new)")
+
+
+def cmd_schedule(a):
+    from agents import schedule
+    if a.install and a.remove:
+        raise core.JobbotError("use --install or --remove, not both")
+    if a.remove:
+        removed = schedule.remove()
+        print("\n".join(f"removed {p}" for p in removed) or "no jobbot timer installed")
+        return
+    if a.install:
+        for p in schedule.install(a.time, a.args):
+            print(f"wrote {p}")
+        print(f"enabled: runs daily at {a.time}. Status: systemctl --user list-timers {schedule.NAME}.timer")
+        print(f"logs: journalctl --user -u {schedule.NAME}")
+        print("To run while you are logged out: loginctl enable-linger $USER")
+        return
+    for name, text in schedule.units(a.time, a.args).items():
+        print(f"# {schedule.unit_dir() / name}\n{text}")
+    print("install with: python jobbot.py schedule --install"
+          + (f" --time {a.time}" if a.time != "08:00" else ""))
 
 
 def cmd_mcp(_):
@@ -442,6 +464,10 @@ def main(argv=None):
     s.set_defaults(fn=cmd_migrate_private); s.add_argument('--dry-run', action='store_true')
     s = sub.add_parser("obsidian", help="write one Obsidian note per job (data/connectors.yaml)")
     s.set_defaults(fn=cmd_obsidian); s.add_argument("--dry-run", action="store_true")
+    s = sub.add_parser("schedule", help="daily run_daily.py via a systemd user timer")
+    s.set_defaults(fn=cmd_schedule); s.add_argument("--install", action="store_true")
+    s.add_argument("--remove", action="store_true"); s.add_argument("--time", default="08:00")
+    s.add_argument("--args", default=None, help='run_daily.py options (default "--no-packets --fit-top 20")')
     sub.add_parser("mcp", help="serve jobbot tools over MCP (stdio)").set_defaults(fn=cmd_mcp)
     sub.add_parser("mcp-config", help="print MCP client configuration").set_defaults(fn=cmd_mcp_config)
     s = sub.add_parser("tasks"); s.set_defaults(fn=cmd_tasks)

@@ -198,7 +198,10 @@ python jobbot.py sheet               # refresh the application spreadsheet
 python jobbot.py gaps --top 10       # assess gaps in the highest-paying roles
 python jobbot.py weekly              # summarize the application funnel
 python run_daily.py --top 3          # discovery, fit, and up to three packets
+python jobbot.py schedule --install  # run discovery + fit daily at 08:00 (systemd user timer)
 ```
+
+The scheduled run defaults to `--no-packets --fit-top 20`: it never builds packets on its own and spends model calls on the 20 best pre-screened jobs. Change it with `--args` and `--time`; preview the unit files with `python jobbot.py schedule`, and remove them with `--remove`.
 
 Manual-mode runs can pause for task answers. API-mode runs can incur model costs, particularly with the full review panel. Token usage is recorded in the decision log.
 
