@@ -19,11 +19,11 @@ jobbot is a Python toolkit for finding relevant roles, assessing fit, drafting t
 | Capability | What you get |
 | --- | --- |
 | Job discovery | Greenhouse, Lever, and Ashby boards, the SimplifyJobs new-grad and internship lists, manually supplied descriptions, and supported posting URLs. |
-| Fit assessment | Strengths, gaps, quoted restrictions, and unresolved eligibility questions. |
+| Fit assessment | A no-AI pre-screen to rank the backlog, then strengths, gaps, quoted restrictions, and unresolved eligibility questions. |
 | Application writing | A tailored résumé, a cover letter when requested or configured, and draft application answers. |
 | Evidence checks | Fact references, metric consistency, required content, PDF extraction, page limits, and layout checks. |
 | Review panel | Seven reader personas, an editor, saved findings, and a bounded revision loop. |
-| Application tracking | A SQLite tracker, Streamlit dashboard, spreadsheet export, optional Obsidian notes, outcomes, and follow-up reminders. |
+| Application tracking | A SQLite tracker, Streamlit dashboard, spreadsheet export, optional Obsidian notes, outcome rates, interview prep, and follow-up reminders. |
 
 Approved bullet wording can be reused across applications. A gap coach identifies missing requirements and suggests work that could supply the evidence.
 
@@ -140,16 +140,22 @@ python jobbot.py jobs
 python jobbot.py prescreen           # rank the unscored backlog by titles and keywords, no AI
 python jobbot.py fit --top 10        # spend model calls on the ten best matches only
 python jobbot.py dedupe --dry-run    # the same role from several sources; --likely after checking
+python jobbot.py simplify --dry-run  # SimplifyJobs new-grad/internship matches (opt-in in companies.yaml)
+python jobbot.py boards --top 10     # Greenhouse/Lever/Ashby boards seen on Simplify, not yet in companies.yaml
 ```
 
+Simplify jobs close automatically when their listing closes or the posting disappears. jobbot never scrapes Workday or company sites: they are queued in `out/simplify/needs_description.md`, and a connected assistant can read each posting in its own browser and add it through MCP (see the [configuration guide](docs/configuration.md)).
 ### 2. Build and review
 
 Replace `JOB_ID` with the printed identifier:
 
 ```bash
+python jobbot.py version JOB_ID       # résumé version picked for this job; add perception|rl|robotics_swe|ml to override
 python jobbot.py packet JOB_ID
 python jobbot.py checks JOB_ID
 ```
+
+Every scored job gets a résumé version from the posting's keywords (title weighted highest); `master --for JOB_ID` renders that one-pager, and your override survives re-scoring.
 
 The pipeline drafts documents, runs checks, requests reviews, and revises within fixed limits. Missing answers or unresolved findings stop the packet for attention. `--force` can override a fit-based skip; it cannot override a blocked posting.
 
@@ -198,12 +204,15 @@ By default, approval requires all five general readers, an average of at least 8
 streamlit run dashboard/app.py
 python jobbot.py sheet               # refresh the application spreadsheet
 python jobbot.py gaps --top 10       # assess gaps in the highest-paying roles
-python jobbot.py weekly              # summarize the application funnel
+python jobbot.py weekly              # funnel plus reply/interview rates by source, pay band, résumé version
+python jobbot.py obsidian            # one Obsidian note per job + a dashboard (set up in data/connectors.yaml)
 python run_daily.py --top 3          # discovery, fit, and up to three packets
 python jobbot.py schedule --install  # run discovery + fit daily at 08:00 (systemd user timer)
 ```
 
 The scheduled run defaults to `--no-packets --fit-top 20`: it never builds packets on its own and spends model calls on the 20 best pre-screened jobs. Change it with `--args` and `--time`; preview the unit files with `python jobbot.py schedule`, and remove them with `--remove`. A timer does not see your shell's variables: in API mode put `ANTHROPIC_API_KEY=...` in the private `.env` (mode 600), which the unit loads; `--install` refuses otherwise. A run in which every fit call fails exits non-zero, so `systemctl --user status jobbot-daily` shows it.
+
+Obsidian notes keep your own text and tags. Ticking a note's `i_applied` box only reminds you to run `mark-applied`, which records the exact résumé you sent.
 
 Manual-mode runs can pause for task answers. API-mode runs can incur model costs, particularly with the full review panel. Token usage is recorded in the decision log.
 

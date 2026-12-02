@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 — 2026-12-02
+
+Personal files now live outside the checkout, plus new sources, cheaper scoring and better tracking:
+- **Discovery:** SimplifyJobs lists, board suggestions, cross-source duplicate merging, automatic closing of dead postings, and Workday postings added through the assistant.
+- **Scoring:** a no-AI pre-screen so `fit --top N` spends model calls on the best jobs.
+- **Applications and tracking:** résumé versions per job, interview prep packets, outcome rates in `weekly`, and an MCP server.
+- **Notes:** Obsidian notes that are two-way but safe.
+- **Operations:** `doctor`, a hash-checked lock file, a systemd daily timer, and encrypted backups.
+
+**Upgrading from 1.0.0:** run `python jobbot.py migrate-private` once to move your profile, tracker and packets to `~/jobbot-data` (never overwrites), then `python jobbot.py privacy --install-hook` and `python jobbot.py doctor`. Existing trackers gain their new columns automatically.
 
 - The pre-screen no longer crashes on malformed data: a non-object `parsed_json` or a non-numeric `max_years_experience` / `min_years_experience` (e.g. `"three"`, `"5+"`) is ignored, and if ranking still fails, `fit --top N` warns and scores the top N by pay instead.
 - Interview prep packets flag likely-question answers and gap replies that cite no profile fact (*no cited evidence: check before you say it*) instead of presenting them as if backed by evidence.
