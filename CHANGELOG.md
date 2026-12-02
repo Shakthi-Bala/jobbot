@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Move all personal files (profile, answers, tracker, packets, `models.yaml`, `.env`, papers) out of the checkout into `~/jobbot-data` (`JOBBOT_HOME` overrides), created mode 700. `migrate-private` moves an existing layout and never overwrites; `privacy --install-hook` now adds a pre-commit scan too, fails closed without a profile, and reports private files left in the checkout or a private folder inside a git repository.
+
 - Avoid treating the language standard in "C++17 Ceres sliding-window backend" as an achievement count; retain checks for measured units and plural counts.
 
 - Support explicit compact LaTeX layout preferences: body size, margins, tighter spacing, inline education honors and natural skills wrapping. Preserve existing defaults.
