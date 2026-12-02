@@ -1,16 +1,21 @@
-"""Encrypted backups of the private folder. The plaintext never touches the disk.
+"""Encrypted backups of the private folder without a plaintext archive on disk.
 
     python jobbot.py backup                         gpg passphrase (asked by gpg's pinentry)
     python jobbot.py backup --recipient KEY         gpg public key, or an age1... recipient
     python jobbot.py backup --passphrase-file F     unattended gpg (F must be mode 600)
-    python jobbot.py backup --to DIR                default ~/backup/jobbot (JOBBOT_BACKUP_DIR)
+    python jobbot.py backup --to DIR                override the backup directory (JOBBOT_BACKUP_DIR)
 
 The archive is streamed from tar straight into gpg/age and written mode 600. Restore:
     gpg -d FILE.tar.gz.gpg | tar xz        or   age -d -i KEY FILE.tar.gz.age | tar xz
 """
 from __future__ import annotations
 
+import io
 import os
+import re
+import sqlite3
+import tempfile
+from contextlib import closing
 import shutil
 import stat
 import subprocess
@@ -24,7 +29,11 @@ ENCRYPTED = (".tar.gz.gpg", ".tar.gz.age")
 
 
 def default_dir() -> Path:
-    return Path(os.environ.get("JOBBOT_BACKUP_DIR") or Path.home() / "backup" / "jobbot").expanduser()
+    if configured := os.environ.get("JOBBOT_BACKUP_DIR"):
+        return Path(configured).expanduser()
+    if os.environ.get("JOBBOT_HOME") or os.environ.get("JOBBOT_ROOT"):
+        return core.PRIVATE.with_name(core.PRIVATE.name + "-backups")
+    return Path.home() / "backup" / "jobbot"
 
 
 def _command(base: Path, recipient: str | None, passphrase_file: Path | None) -> tuple[list[str], Path, Path]:
@@ -67,35 +76,41 @@ def _check_destination(folder: Path) -> None:
 
 
 def create(to: Path | None = None, recipient: str | None = None,
-           passphrase_file: Path | None = None) -> Path:
+           passphrase_file: Path | None = None, *, keep: int | None = None) -> Path:
     if not core.PRIVATE.exists():
         raise core.JobbotError(f"{core.PRIVATE} does not exist; nothing to back up")
+    if keep is not None and keep < 1:
+        raise core.JobbotError("Backup retention must keep at least one archive")
     folder = Path(to).expanduser() if to else default_dir()
     _check_destination(folder)
     folder.mkdir(parents=True, exist_ok=True)
     os.chmod(folder, 0o700)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
     pf = Path(passphrase_file).expanduser() if passphrase_file else None
+    if pf and (pf.resolve().is_relative_to(core.PRIVATE.resolve())
+               or pf.resolve().is_relative_to(folder.resolve())):
+        raise core.JobbotError("Keep the passphrase file outside the data and backup directories")
     # Encrypt into a .partial file; it is renamed only after the encryptor succeeds.
     cmd, out, partial = _command(folder / f"jobbot-data-{stamp}.tar.gz", recipient, pf)
-    snapshot = core.DATA / f".private-backup-{stamp}.db"
     old_umask = os.umask(0o077)                       # every file created here is mode 600
     proc = None
     try:
-        db = _snapshot(snapshot)
+        db = _snapshot()
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         live_db = {core.DB_PATH.name, core.DB_PATH.name + "-journal", core.DB_PATH.name + "-wal",
                    core.DB_PATH.name + "-shm"}
 
-        def keep(t):
+        def archive_filter(t):
             name = Path(t.name).name
             in_data = Path(t.name).parent.name == core.DATA.name
             return None if name.startswith(".private-") or (db and in_data and name in live_db) else t
         try:
             with tarfile.open(fileobj=proc.stdin, mode="w|gz") as tar:
-                _add_tree(tar, keep)
+                _add_tree(tar, archive_filter)
                 if db:   # a consistent copy, even while the dashboard or a run is writing
-                    tar.add(db, arcname=f"{core.PRIVATE.name}/{core.DB_PATH.relative_to(core.PRIVATE)}")
+                    info = tarfile.TarInfo(f"{core.PRIVATE.name}/{core.DB_PATH.relative_to(core.PRIVATE)}")
+                    info.size, info.mode = len(db), 0o600
+                    tar.addfile(info, io.BytesIO(db))
             proc.stdin.close()
         except BrokenPipeError:
             pass
@@ -109,13 +124,18 @@ def create(to: Path | None = None, recipient: str | None = None,
         raise
     finally:
         os.umask(old_umask)
-        snapshot.unlink(missing_ok=True)
     if code or not partial.exists() or partial.stat().st_size == 0:
         partial.unlink(missing_ok=True)
         raise core.JobbotError(f"encryption failed ({cmd[0]} exit {code}): {err.strip()[:300]}")
     os.chmod(partial, 0o600)
     partial.rename(out)
     core.log_decision("backup", None, "created", out.name)
+    if keep is not None:
+        archives = sorted((p for p in folder.iterdir() if p.is_file() and not p.is_symlink()
+                           and re.fullmatch(r'jobbot-data-\d{8}-\d{6}\.tar\.gz\.(?:gpg|age)', p.name)),
+                          reverse=True)
+        for old in [p for p in archives if p != out][keep - 1:]:
+            old.unlink()
     return out
 
 
@@ -134,19 +154,24 @@ def _add_tree(tar, keep) -> None:
                 core.log_decision("backup", None, "skipped_vanished", arcname)
 
 
-def _snapshot(target: Path) -> Path | None:
-    """SQLite's online backup of the tracker: consistent while others write."""
-    import sqlite3
+def _snapshot() -> bytes | None:
+    """Consistent SQLite image, serialized in memory or from Linux tmpfs on Python 3.10."""
     if not core.DB_PATH.exists() or not core.DB_PATH.is_relative_to(core.PRIVATE):
         return None
-    src = sqlite3.connect(f"file:{core.DB_PATH}?mode=ro", uri=True, timeout=30)
-    dst = sqlite3.connect(target)
-    try:
-        src.backup(dst)
-    finally:
-        dst.close()
-        src.close()
-    return target
+    with closing(sqlite3.connect(core.DB_PATH.as_uri() + "?mode=ro", uri=True, timeout=30)) as src:
+        if hasattr(sqlite3.Connection, "serialize"):
+            with closing(sqlite3.connect(":memory:")) as dst:
+                src.backup(dst)
+                return dst.serialize()
+        mounts = Path("/proc/mounts")
+        if not mounts.exists() or not any(line.split()[1:3] == ["/dev/shm", "tmpfs"]
+                                         for line in mounts.read_text().splitlines()):
+            raise core.JobbotError("Backup requires Python 3.11+ or tmpfs mounted at /dev/shm")
+        with tempfile.TemporaryDirectory(prefix="jobbot-backup-", dir="/dev/shm") as folder:
+            path = Path(folder) / "tracker.db"
+            with closing(sqlite3.connect(path)) as dst:
+                src.backup(dst)
+            return path.read_bytes()
 
 
 def verify(path: Path, passphrase_file: Path | None = None) -> int:

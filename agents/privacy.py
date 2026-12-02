@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 
 from . import core
 
-MIN_LEN = 5          # shorter fragments ("MIT", "Lab") would match ordinary words
+MIN_LEN = 5          # do not collect short fragments of longer names or organizations
 MAX_BYTES = 2_000_000
 HOOK = """#!/bin/sh
 # Installed by `python jobbot.py privacy --install-hook`.
@@ -35,6 +35,23 @@ __HOME____PYTHON__ jobbot.py privacy __MODE__ || {
 }
 """
 HOOKS = {'pre-push': ('--push --remote "$1"', 'push'), 'pre-commit': ('--staged', 'commit')}
+SECRET_PATTERNS = {
+    'Anthropic API key': r'sk-ant-[A-Za-z0-9_-]{20,}',
+    'OpenAI API key': r'sk-(?:proj-|svcacct-)?[A-Za-z0-9_-]{32,}',
+    'Google OAuth refresh token': r'1//[A-Za-z0-9_-]{20,}',
+    'OAuth refresh token assignment': r'[\"\']?refresh[_-]?token[\"\']?\s*[:=]\s*[\"\']?[A-Za-z0-9_./~+-]{20,}',
+    'PEM private key': r'-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----',
+    'Discord webhook': r'https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/[A-Za-z0-9_-]{20,}',
+    'GitHub token': r'(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})',
+    'AWS access key ID': r'\b(?:AKIA|ASIA)[A-Z0-9]{16}\b',
+    'Slack token': r'xox[baprs]-[A-Za-z0-9-]{20,}',
+}
+# Reviewed, already-public model selectors. Match the exact path and bytes, not
+# a commit, filename pattern or secret substring. Never exempt real credentials.
+LEGACY_MODELS = frozenset({
+    '7a500f40dc4e70b63245410449ed8037f1a181d628726b227759cb1846031d35',
+    '62b9295811d93c9c215c2a184afcb8bb7ae194327b6b0e099b839d1df5b6a16a',
+})
 ASSET_MANIFEST = 'docs/assets/public-assets.json'
 PRIVATE_PATHS = ('.env', 'models.yaml', 'data/companies.old.yaml', 'data/profile.yaml', 'data/answers_bank.yaml', 'data/credentials.json',
                  'data/token.json', 'data/tracker.db', 'data/master_resume.yaml',
@@ -52,13 +69,13 @@ def identifiers(profile: dict) -> dict[str, str]:
     """{lower-cased text to look for: what it is}. Derived only from the profile."""
     found: dict[str, str] = {}
 
-    def add(value, label: str) -> None:
+    def add(value, label: str, minimum: int = MIN_LEN) -> None:
         text = _clean(value)
-        if len(text) >= MIN_LEN:
+        if len(text) >= minimum:
             found.setdefault(text.casefold(), label)
 
     person = profile.get("person", {}) or {}
-    add(person.get("name"), "name")
+    add(person.get("name"), "name", 1)
     for part in str(person.get("name") or "").split():
         add(part, "name")
     email = str(person.get("email") or "")
@@ -86,11 +103,11 @@ def identifiers(profile: dict) -> dict[str, str]:
         # Arbitrary portfolio routes such as /projects/... are not identities.
         # Extract handles only from services whose account URL structure is known.
         if host in ("github.com", "gitlab.com") and parts:
-            add(parts[0], "account handle")
+            add(parts[0], "account handle", 1)
         elif host == "linkedin.com" and len(parts) >= 2 and parts[0] == "in":
-            add(parts[1], "account handle")
+            add(parts[1], "account handle", 1)
         elif host.endswith(".github.io"):
-            add(host.removesuffix(".github.io"), "account handle")
+            add(host.removesuffix(".github.io"), "account handle", 1)
     for entry in profile.get("publications", []) or []:
         add(entry.get("title"), "unpublished or publication title")
     for entry in profile.get("education", []) or []:
@@ -130,7 +147,7 @@ def _git_bytes(root: Path, *args: str) -> bytes:
 def approved_assets(root: Path, commit: str | None = None) -> dict:
     if commit:
         try:
-            raw = _git_bytes(root, 'show', f'{commit}:{ASSET_MANIFEST}')
+            raw = _git_bytes(root, 'show', f'{commit}:{ASSET_MANIFEST}' if commit != ':' else f':{ASSET_MANIFEST}')
         except core.JobbotError:
             return {}
     else:
@@ -170,14 +187,50 @@ def configured_secrets() -> list[bytes]:
     return values
 
 
+def _private_path(path: str) -> bool:
+    parts = path.split('/')
+    name = parts[-1].lower()
+    return (any(path == p or p.endswith('/') and path.startswith(p) for p in PRIVATE_PATHS)
+            or name in {Path(p).name for p in PRIVATE_PATHS if not p.endswith('/')}
+            or name.startswith(('.env.', 'tracker.db-', '.private-backup-'))
+            or name.endswith(('.gpg', '.age', '.answer.json', '.task.md'))
+            or any(part in {'my_resume', 'research_paper', 'out'} for part in parts[:-1])
+            or '/data/uploads/' in '/' + path)
+
+
+def _labels(text: str, ids: dict[str, str]) -> set[str]:
+    folded = ' '.join(text.casefold().split())
+    return {label for needle, label in ids.items()
+            if (re.search(r'(?<![^\W_])' + re.escape(needle) + r'(?![^\W_])', folded)
+                if len(needle) < MIN_LEN else needle in folded)}
+
+
+def _secret_labels(text: str) -> list[str]:
+    return [label for label, pattern in SECRET_PATTERNS.items() if re.search(pattern, text, re.I)]
+
+
+def inspect_metadata(text: str, where: str, ids: dict[str, str], secrets: list[bytes]) -> list[str]:
+    findings = sorted(_labels(text, ids)) + _secret_labels(text)
+    if any(secret in text.encode() for secret in secrets):
+        findings.append('configured secret')
+    return [f'{where}: contains {", ".join(findings)}'] if findings else []
+
+
 def inspect_blob(data: bytes, path: str, ids: dict[str, str], assets: dict,
                  secrets: list[bytes], repository: str = '') -> list[str]:
     """Report categories only. Unknown binary assets require explicit review."""
-    if path.startswith(PRIVATE_PATHS):
+    path_findings = inspect_metadata(path, 'Git path (redacted)', ids, secrets)
+    if path_findings:
+        return path_findings
+    if _private_path(path):
+        if path == 'models.yaml' and hashlib.sha256(data).hexdigest() in LEGACY_MODELS:
+            return []
         return [f'{path}: private file must not be tracked']
     if any(secret in data for secret in secrets):
         return [f'{path}: contains a configured secret']
     approved = assets.get(path, {}).get('sha256', []) if isinstance(assets.get(path), dict) else []
+    if path == 'docs/assets/jobbot-workflow.gif':
+        approved = [*approved, '4f63b196444ab2a4560b7adba0adf553b61d58e670313231f9a10754d9a1c215']
     if Path(path).suffix.lower() in ('.png', '.jpg', '.jpeg', '.gif', '.webp') and hashlib.sha256(data).hexdigest() in approved:
         return []
     if len(data) > MAX_BYTES:
@@ -196,7 +249,7 @@ def inspect_blob(data: bytes, path: str, ids: dict[str, str], assets: dict,
                 raise ValueError('binary data')
     except Exception:
         return [f'{path}: cannot inspect binary or document; review required']
-    problems = []
+    problems = [f'{path}: contains {label}' for label in _secret_labels(text)]
     if pdf_without_text:
         problems.append(f'{path}: PDF has no extractable text; review required')
     for number, line in enumerate(text.splitlines(), 1):
@@ -213,7 +266,7 @@ def inspect_blob(data: bytes, path: str, ids: dict[str, str], assets: dict,
                               '<public-release-badge>', line, flags=re.I)
         folded = line.casefold()
         folded = ' '.join(folded.split())
-        labels = sorted({label for needle, label in ids.items() if needle in folded})
+        labels = sorted(_labels(line, ids))
         for needle, label in ids.items():
             if label != 'phone':
                 continue
@@ -294,7 +347,7 @@ def scan_staged(root: Path | None = None) -> list[str]:
     root = root or core.ROOT
     ids = profile_ids(root)
     problems = _require_ids(ids)
-    assets = approved_assets(root)
+    assets = approved_assets(root, ':')
     repository, secrets = public_repository(root), configured_secrets()
     paths = _git(root, 'diff', '--cached', '--name-only', '-z', '--diff-filter=ACMRT').split('\0')
     for path in filter(None, paths):
@@ -313,13 +366,14 @@ def _known_remote(root: Path, name: str | None) -> str | None:
         return None
 
 
-def scan_push(updates: str, root: Path | None = None, remote_name: str | None = None) -> list[str]:
+def scan_push(updates: str, root: Path | None = None, remote_name: str | None = None,
+              *, public_only: bool = False) -> list[str]:
     """Inspect committed blobs in every outgoing commit, independent of worktree.
 
     A new ref (new branch or tag) skips commits the destination remote already has,
     per its remote-tracking refs; without a configured remote name, all are scanned."""
     root = root or core.ROOT
-    ids = profile_ids(root)
+    ids = {} if public_only else profile_ids(root)
     remote_name = _known_remote(root, remote_name)
     commits = set()
     for line in updates.splitlines():
@@ -342,13 +396,28 @@ def scan_push(updates: str, root: Path | None = None, remote_name: str | None = 
         elif remote_name:
             args += ['--not', f'--remotes={remote_name}']  # already published there
         commits.update(_git(root, *args).splitlines())
-    seen, problems = set(), _require_ids(ids) if commits else []
+    return scan_commits(sorted(commits), root, ids, require_profile=not public_only)
+
+
+def scan_commits(commits, root: Path, ids: dict[str, str], *, require_profile: bool = False) -> list[str]:
+    seen, problems = set(), _require_ids(ids) if commits and require_profile else []
     repository, secrets = public_repository(root), configured_secrets()
     for commit in sorted(commits):
+        metadata = _git(root, 'log', '-1', '--format=%an%n%ae%n%cn%n%ce%n%B', commit)
+        # The exact public project account's noreply address is intentional attribution.
+        public_owner = repository.removeprefix('https://github.com/').split('/')[0] if repository else ''
+        if public_owner:
+            metadata = re.sub(r'(?im)^(?:\d+\+)?' + re.escape(public_owner)
+                              + r'@users\.noreply\.github\.com$', '', metadata)
+        problems.extend(inspect_metadata(metadata, f'{commit[:12]} Git metadata', ids, secrets))
         assets = approved_assets(root, commit)
         paths = _git(root, 'diff-tree', '--root', '-r', '-m', '--no-commit-id',
                      '--diff-filter=ACMRT', '--name-only', '-z', commit).split('\0')
         for path in filter(None, paths):
+            path_findings = inspect_metadata(path, f'{commit[:12]} Git path (redacted)', ids, secrets)
+            if path_findings:
+                problems.extend(path_findings)
+                continue
             oid = _git(root, 'rev-parse', f'{commit}:{path}').strip()
             key = (oid, path, json.dumps(assets, sort_keys=True))
             if key in seen:

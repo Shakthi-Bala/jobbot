@@ -13,7 +13,7 @@ def repo(env):
     path = env / 'repo'
     path.mkdir()
     for args in (['init', '-q'], ['config', 'user.name', 'Test Author'],
-                 ['config', 'user.email', 'test@example.invalid']):
+                 ['config', 'user.email', 'fixture@unit.invalid']):
         subprocess.run(['git', *args], cwd=path, check=True)
     return path
 
@@ -172,3 +172,28 @@ def test_new_tag_skips_history_the_remote_already_has(repo):
     tag = f'refs/tags/v2 {leak} refs/tags/v2 {"0" * 40}\n'
     found = privacy.scan_push(tag, repo, remote_name='origin')
     assert found and all(line.startswith(leak[:12]) for line in found)
+
+
+def test_scans_metadata_path_and_common_secret_formats_without_disclosing_values(repo):
+    key = 'sk-' + 'ant-' + 'z' * 25
+    oauth = '1' + '//' + 'u' * 30
+    pem = '-----BEGIN ' + 'OPENSSH PRIVATE KEY-----'
+    webhook = 'https://discord.com/api/' + 'webhooks/123/' + 'w' * 25
+    (repo / 'logs.txt').write_text('\n'.join([key, oauth, pem, webhook]))
+    (repo / 'Alex Example.md').write_text('irrelevant')
+    git(repo, 'config', 'user.email', 'alex@example.com')
+    head = commit(repo, 'mention Alex Example')
+    findings = '\n'.join(privacy.scan_push(update(head), repo))
+    for label in ('Git metadata', 'Git path (redacted)', 'Anthropic API key',
+                  'Google OAuth refresh token', 'PEM private key', 'Discord webhook'):
+        assert label in findings
+    for private in ('Alex Example', 'alex@example.com', key, oauth, pem, webhook):
+        assert private not in findings
+
+
+def test_short_whole_identifiers_and_nested_private_paths():
+    ids = privacy.identifiers({'person': {'name': 'Ada', 'links': {'code': 'https://github.com/ada'}}})
+    assert privacy.inspect_blob(b'Ada contributed.', 'notes.txt', ids, {}, [])
+    assert not privacy.inspect_blob(b'adaptable job search', 'notes.txt', ids, {}, [])
+    assert privacy.inspect_blob(b'anything', 'nested/another/models.yaml', {}, {}, [])
+    assert privacy.inspect_blob(b'anything', 'nested/.private-backup-20260101.db', {}, {}, [])
