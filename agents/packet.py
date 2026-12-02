@@ -20,7 +20,7 @@ ARTIFACTS = ("meta.json", "resume.json", "resume.pdf", "resume.tagged.md",
 
 
 def _stop(conn, job_id: str, status: str, reason: str, d: Path | None = None) -> dict:
-    core.set_status(conn, job_id, status)
+    core.set_draft_status(conn, job_id, status)
     core.log_decision("packet", job_id, f"stopped:{status}", reason)
     result = {"job_id": job_id, "status": status, "reason": reason}
     if d is not None:
@@ -84,8 +84,8 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
         except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
             raise core.JobbotError(f"Live posting verification failed ({type(e).__name__}); retry later") from e
         if live is None:
-            conn.execute("UPDATE jobs SET active=0 WHERE id=?", (job_id,))
-            return _stop(conn, job_id, "closed", "posting is no longer live")
+            discover.close_posting(conn, job_id, "posting is no longer live")
+            return {"job_id": job_id, "status": "closed", "reason": "posting is no longer live"}
         if job["req_id"] and live["req_id"] != job["req_id"]:
             # A mismatch needs corrected metadata, not a permanent closure.
             return _stop(conn, job_id, "needs_input", "live posting ID differs; re-import the correct posting")
@@ -93,10 +93,9 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
             live['company'] = job['company']
             discover.upsert_jobs(conn, [live], {}, parse=False)
             job = core.get_job(conn, job_id)
-        if live["raw_text"] != job["raw_text"]:
-            conn.execute("UPDATE jobs SET raw_text=?, raw_html=?, parsed_json=NULL, deadline=NULL "
-                         "WHERE id=?", (live["raw_text"], live.get("raw_html", ""), job_id))
-            conn.execute("DELETE FROM fit WHERE job_id=?", (job_id,))
+        if live["raw_text"] != job["raw_text"] or live.get("raw_html", "") != (job["raw_html"] or ""):
+            live['company'] = job['company']
+            discover.upsert_jobs(conn, [live], {}, parse=False)
         conn.execute("UPDATE jobs SET last_verified=? WHERE id=?", (core.now(), job_id))
         conn.commit()
         job = core.get_job(conn, job_id)
@@ -111,6 +110,8 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
         from . import fit as fit_agent
         result = fit_agent.score_job(conn, job_id)
         decision = result["decision"]
+        if decision == 'stale':
+            raise core.JobbotError('The job changed during scoring; no packet was written')
         job = core.get_job(conn, job_id)
     else:
         decision = fit["decision"]
@@ -145,7 +146,7 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
             for name in stale:
                 (d / name).unlink(missing_ok=True)
             state.update(phase="checks", manifest=_manifest(d))
-            core.set_status(conn, job_id, "packet_drafted")
+            core.set_draft_status(conn, job_id, "packet_drafted")
             _save(state_path, state)
 
         if state["phase"] == "checks":
@@ -157,7 +158,7 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
             if not state["blocking"] and not skip_review:
                 state["blocking"] = review.act_on(review.review(conn, job_id, d, state["checks"]))
                 state["blocking_source"] = "review"
-                core.set_status(conn, job_id, "reviewed")
+                core.set_draft_status(conn, job_id, "reviewed")
             state["phase"] = "decide"
             _save(state_path, state)
 
@@ -201,7 +202,7 @@ def _build(conn, job_id: str, skip_review: bool, offline: bool, skip_panel: bool
     else:
         (d / "open_issues.md").unlink(missing_ok=True)
         requested.unlink(missing_ok=True)
-        core.set_status(conn, job_id, "ready_for_review")
+        core.set_draft_status(conn, job_id, "ready_for_review")
         core.log_decision("packet", job_id, "ready_for_review", "checks passed; "
                           f"review_mode: {review.mode(skip_review)}; panel skipped={skip_panel or skip_review}; "
                           f"live verification skipped={offline}; unanswered questions={need_input}")

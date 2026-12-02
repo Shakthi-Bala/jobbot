@@ -20,7 +20,7 @@ from __future__ import annotations
 from . import core, discover
 
 FILL = ("req_id", "url", "posted_at", "deadline", "raw_text", "raw_html", "parsed_json",
-        "comp_min", "comp_max", "comp_currency", "comp_text", "comp_source", "location")
+        "location")
 
 
 def _loc_key(location: str) -> set[str]:
@@ -111,6 +111,10 @@ def merge_group(conn, rows) -> str:
     fills = {c: next((o[c] for o in others if o[c] not in (None, "")), None)
              for c in FILL if keep[c] in (None, "")}
     fills = {c: v for c, v in fills.items() if v is not None}
+    if discover.pay_fields(keep)[:2] == (None, None):
+        pay = next((discover.pay_fields(o) for o in others if discover.pay_fields(o)[:2] != (None, None)), None)
+        if pay:
+            fills.update(zip(discover.PAY_FIELDS, pay))
     first = min([r["first_seen"] for r in rows if r["first_seen"]] or [keep["first_seen"]])
     active = max(r["active"] or 0 for r in rows)
     sets = ", ".join(f"{c}=?" for c in fills)

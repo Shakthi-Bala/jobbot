@@ -161,8 +161,9 @@ def add_job(company: str, title: str, description: str, location: str = "", url:
         raise core.JobbotError("url must be the posting's https:// address")
     if not company.strip() or not title.strip():
         raise core.JobbotError("company and title are required")
-    jid = discover.add_manual(company.strip(), title.strip(), description, location.strip(), url.strip(),
-                              req_id.strip())
+    with core.workflow_lock():
+        jid = discover.add_manual(company.strip(), title.strip(), description, location.strip(), url.strip(),
+                                  req_id.strip())
     return {"job_id": jid, "pending_tasks": len(core.pending_tasks()),
             "next": f"run fit with args [\"{jid}\"]"}
 
