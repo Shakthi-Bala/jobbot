@@ -64,10 +64,11 @@ def test_two_rows_with_history_are_left_for_you(env):
     b = _add(conn, location="Boston, Massachusetts", source="alert_email")
     for jid in (a, b):
         core.record_action(conn, jid, "me", "applied")
-    r = dedupe.run(conn)
+    r = dedupe.run(conn, likely=True)
     assert r["merged"] == [] and len(r["skipped"]) == 1
     core.connect().execute("DELETE FROM actions WHERE job_id=?", (a,)).connection.commit()
-    r = dedupe.run(conn)
+    assert "--likely" in dedupe.run(conn)["skipped"][0]["reason"]      # likely: never merged unasked
+    r = dedupe.run(conn, likely=True)
     assert r["merged"][0]["kept"] == b                         # the row with your history is kept
     assert conn.execute("SELECT COUNT(*) FROM actions WHERE job_id=? AND action='applied'", (b,)).fetchone()[0] == 1
 
@@ -88,3 +89,14 @@ def test_discover_run_merges_strong_duplicates(env, monkeypatch):
     monkeypatch.setattr(discover, "poll_boards", lambda *a: [b])
     ids = discover.run(web=False, alerts=False, simplify=False)
     assert ids == [] and conn.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
+
+
+def test_similar_cities_and_distinct_pages_stay_separate(env):
+    conn = core.connect()
+    _add(conn, title="Software Engineer", location="San Jose, CA")
+    _add(conn, title="Software Engineer", location="San Diego, CA")
+    _add(conn, title="Robotics Engineer", location="Remote US")
+    _add(conn, title="Robotics Engineer", location="Remote Canada")
+    _add(conn, title="Planning Engineer", url="https://acme.wd5.myworkdayjobs.com/Ext/job/Boston/P_R1")
+    _add(conn, title="Planning Engineer", url="https://acme.wd5.myworkdayjobs.com/Ext/job/Boston/P_R2")
+    assert dedupe.find_groups(conn) == []
