@@ -50,3 +50,7 @@ Thumbs.db
 
 # Private overflow/backup of application spreadsheet inputs
 *.edits.json
+*.gpg
+*.age
+.private-backup-*.db*
+companies.old.yaml

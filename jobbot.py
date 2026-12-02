@@ -89,7 +89,7 @@ def cmd_backup(a):
     if a.recipient and a.passphrase_file:
         raise core.JobbotError("use --recipient or --passphrase-file, not both")
     path = backup.create(Path(a.to) if a.to else None, a.recipient,
-                         Path(a.passphrase_file) if a.passphrase_file else None)
+                         Path(a.passphrase_file) if a.passphrase_file else None, keep=a.keep)
     print(f"encrypted backup: {path} ({path.stat().st_size // 1024} KB, mode 600)")
     if a.verify:
         print(f"verified: {backup.verify(path, Path(a.passphrase_file) if a.passphrase_file else None)} "
@@ -446,8 +446,12 @@ def cmd_privacy(a):
             print(f"installed {hook}")
         print("every `git commit` and `git push` now runs the scan")
         return
-    problems = (privacy.scan_push(sys.stdin.read(), remote_name=a.remote) if a.push else
-                privacy.scan_staged() if a.staged else privacy.run())
+    if a.public_range:
+        commits = privacy._git(core.ROOT, 'rev-list', a.public_range, '--').splitlines()
+        problems = privacy.scan_commits(commits, core.ROOT, {})
+    else:
+        problems = (privacy.scan_push(sys.stdin.read(), remote_name=a.remote) if a.push else
+                    privacy.scan_staged() if a.staged else privacy.run())
     for p in problems:
         print("  -", p)
     print("no personal details in tracked files" if not problems
@@ -565,9 +569,11 @@ def main(argv=None):
     s.add_argument("--install-hook", action="store_true", help="scan before every git commit and push")
     s.add_argument('--push', action='store_true', help='scan outgoing commits from pre-push stdin')
     s.add_argument('--remote', help='with --push: remote name (the pre-push hook passes it)')
+    s.add_argument('--public-range', metavar='REVISION_RANGE', help='CI: scan commit objects without a private profile')
     s.add_argument('--staged', action='store_true', help='scan staged files (pre-commit hook)')
     s = sub.add_parser("backup", help="encrypted backup of the private folder (gpg or age)")
     s.set_defaults(fn=cmd_backup); s.add_argument("--to"); s.add_argument("--recipient")
+    s.add_argument("--keep", type=int, help="prune older jobbot backups after a successful write")
     s.add_argument("--passphrase-file"); s.add_argument("--verify", action="store_true",
                                                         help="decrypt to a pipe and check the archive")
     s = sub.add_parser('migrate-private', help='move personal files out of the code checkout')
