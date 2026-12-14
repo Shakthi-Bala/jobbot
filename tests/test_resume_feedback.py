@@ -220,6 +220,40 @@ def add_publication(status="in_preparation", **extra):
     return change
 
 
+@pytest.mark.parametrize('format_', ['typst', 'latex'])
+def test_supported_award_is_cited_and_rendered(job, format_):
+    from checks import ats_parse, fact_ids
+    from checks._lib import pdf_text
+
+    if format_ == 'latex' and not latex.engine():
+        pytest.skip('no LaTeX engine')
+    profile = core.load_profile()
+    profile['preferences']['resume_format'] = format_
+    profile['education'][0]['honors'] = ['Example Scholarship']
+    profile['awards'] = [
+        {'text': 'Example Project Showcase — Audience Choice', 'facts': ['F003']},
+        {'text': 'Example Scholarship', 'facts': [profile['education'][0]['id']]},
+        {'text': 'Not for release', 'disclosure': 'private'},
+    ]
+    content = tailor.enforce(good_packet(), profile, job['id'], ['ROS 2'])
+    d = tailor.write_packet(job, content, profile, version=1)
+    assert 'Example Project Showcase — Audience Choice [F003]' in (d / 'resume.tagged.md').read_text()
+    tailor.render(d)
+    assert not fact_ids.check(d)
+    assert not ats_parse.check(d)
+    parsed = pdf_text(d / 'resume.pdf')
+    assert 'Audience Choice' in parsed and 'Not for release' not in parsed
+    assert parsed.count('Example Scholarship') == 1
+
+
+@pytest.mark.parametrize('fact', ['F999', 'F003'])
+def test_awards_reject_unknown_or_private_citations(fact):
+    profile = {'facts': [{'id': 'F003', 'disclosure': 'private'}],
+               'awards': [{'text': 'Example award', 'facts': [fact]}]}
+    with pytest.raises(core.JobbotError, match='non-private fact IDs'):
+        tailor.awards(profile)
+
+
 def test_publication_status_wording_comes_from_code():
     pubs = tailor.publications({"publications": [
         {"id": "R001", "title": "A", "venue": "V 2027", "status": "in_preparation"},

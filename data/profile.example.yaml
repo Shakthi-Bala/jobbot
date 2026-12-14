@@ -100,6 +100,10 @@ experience:
     verifier: "Advisor name (for your reference only, never sent)"
     # advisor: "Prof. Example Advisor"   # printed in the heading: "Title, advised by ..."
 
+# awards:                             # rendered with candidate-approved wording
+#   - text: "University Project Showcase — Audience Choice"
+#     facts: [F007]                   # replace with facts that prove this award
+
 # publications:                       # rendered by code; status sets the wording
 #   - id: R001
 #     title: "Paper title exactly as submitted"

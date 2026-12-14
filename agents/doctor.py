@@ -156,6 +156,7 @@ def profile_report(today: date | None = None) -> list[tuple[str, str, str]]:
             out.append((WARN, "profile", f"targets.{key} is empty; discovery will match broadly"))
     try:
         tailor.publications(profile)
+        tailor.awards(profile)
     except core.JobbotError as e:
         out.append((FAIL, "profile", str(e)))
     for pub in profile.get("publications") or []:

@@ -167,6 +167,11 @@
     \begin{onecolentry}\textbf{Coursework:} ((( courses | join(', ') )))\end{onecolentry}
 ((* endif *))
 
+((* if awards *))
+    \section{((( awards_title )))}
+    \begin{onecolentry}((* for award in awards *))((( award )))((* if not loop.last *))\par{}((* endif *))((* endfor *))\end{onecolentry}
+((* endif *))
+
 ((* if not skills_last *))
     \section{((( skills_title )))}
 ((* for g in skills *))
