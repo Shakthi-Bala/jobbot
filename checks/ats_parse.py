@@ -22,7 +22,8 @@ def check(d: Path) -> list[str]:
             bad.append(f"template code leaked into the PDF: {leak!r}")
 
     order = data.get("sections") or ["education", "experience", "projects", "skills"]
-    sections = [s for s in order if data.get(s)]
+    project_citations = data.get('layout', {}).get('publications_in_projects') and data.get('publications')
+    sections = [s for s in order if data.get(s) or (s == 'projects' and project_citations)]
     positions = []
     for s in sections:
         # A heading is a line of its own ("SKILLS"), not the word inside a bullet.

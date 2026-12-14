@@ -566,8 +566,11 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
     summary = content.get("summary") if meta["show_summary"] else None
     if summary:
         lines += ["## Summary", f"- {summary['text']} {tags(summary['fact_ids'])}", ""]
-    visible_awards = awards(profile)
-    award_names = {core.normalize(a['text']) for a in visible_awards}
+    prefs = profile.get('preferences', {})
+    configured_awards = awards(profile)
+    visible_awards = configured_awards if prefs.get('resume_show_awards', True) else []
+    award_names = {core.normalize(a['text']) for a in configured_awards}
+    pubs_in_projects = bool(prefs.get('resume_publications_in_projects'))
     lines.append("## Education")
     edu_json = []
     for i, e in enumerate(profile.get("education", [])):
@@ -613,7 +616,7 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
         return out
 
     pubs = publications(profile)
-    if pubs:
+    if pubs and not pubs_in_projects:
         lines.extend(["", "## Publications"])
         lines.extend(f"### {publication_line(p)} [{p['ref_id']}]" for p in pubs)
     if visible_awards:
@@ -622,6 +625,10 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
 
     exp_json = section("Experience", content["experience"], "experience")
     proj_json = section("Projects", content["projects"], "project")
+    if pubs and pubs_in_projects:
+        if not proj_json:
+            lines.extend(['', '## Projects'])
+        lines.extend(f"#### {publication_line(pub)} [{pub['ref_id']}]" for pub in pubs)
     groups: dict[str, list[dict]] = {}
     display_groups = profile.get('preferences', {}).get('resume_skill_groups', {})
     category_for_skill = {name: category for category, names in display_groups.items() for name in names}
@@ -651,6 +658,7 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
 
     resume_json = {
         "layout": {"font_family": profile.get("preferences", {}).get("resume_font", "charter"),
+                   'publications_in_projects': pubs_in_projects,
                    "presentation": profile.get("preferences", {}).get("resume_presentation", "classic"),
                    "compact_education": bool(profile.get("preferences", {}).get("resume_compact_education", False)),
                    "coursework_in_education": bool(profile.get("preferences", {}).get("resume_coursework_in_education", False)),
@@ -664,7 +672,7 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
         "courses": ((profile.get("education") or [{}])[0].get("coursework", []) or [])
         if profile.get("preferences", {}).get("resume_coursework", True) else [],
         'sections': ['summary', 'skills', 'experience', 'projects', 'education']
-        + (['publications'] if pubs else []) + (['awards'] if visible_awards else []),
+        + (['publications'] if pubs and not pubs_in_projects else []) + (['awards'] if visible_awards else []),
         'awards': visible_awards,
         "education": edu_json, "experience": exp_json, "publications": pubs, "projects": proj_json,
         "skills": [{"category": c, "items": [sk["skill"] for sk in items]}
@@ -752,7 +760,11 @@ def render(d: Path) -> list[Path]:
             (d / "resume.typ").unlink(missing_ok=True)  # the LaTeX PDF is the resume
             data = json.loads((d / "resume.json").read_text())
             ctx = latex.context(data)
-            order = ['education'] + [name for name in ('publications', 'awards') if data.get(name)]
+            order = ['education']
+            if data.get('publications') and not data.get('layout', {}).get('publications_in_projects'):
+                order.append('publications')
+            if data.get('awards'):
+                order.append('awards')
             data['sections'] = order + (['experience', 'projects', 'skills']
                                         if data.get('layout', {}).get('skills_last') else
                                         ['skills', 'experience', 'projects'])

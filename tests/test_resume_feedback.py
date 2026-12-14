@@ -333,6 +333,31 @@ def test_publications_appear_between_education_and_awards(job, format_):
     assert not ats_parse.check(d)
 
 
+@pytest.mark.parametrize('format_', ['typst', 'latex'])
+def test_project_citation_and_hidden_awards(job, format_):
+    from checks import ats_parse, fact_ids
+    from checks._lib import pdf_text
+
+    if format_ == 'latex' and not latex.engine():
+        pytest.skip('no LaTeX engine')
+    profile = edit_profile(add_publication(status='submitted', authors='A. Lee, B. Kim', self_name='B. Kim'))
+    profile['preferences'].update(resume_format=format_, resume_publications_in_projects=True,
+                                  resume_show_awards=False)
+    education = profile['education'][0]
+    education['honors'] = ['Example Scholarship']
+    profile['awards'] = [{'text': 'Example Scholarship', 'facts': [education['id']]}]
+    content = tailor.enforce(good_packet(), profile, job['id'], ['ROS 2'])
+    d = tailor.write_packet(job, content, profile, version=1)
+    tagged = (d / 'resume.tagged.md').read_text()
+    assert '#### A. Lee, B. Kim. Example Optics for Depth.' in tagged.split('## Projects\n')[1]
+    tailor.render(d)
+    text = pdf_text(d / 'resume.pdf')
+    assert text.index('PROJECTS') < text.index('Publication:')
+    assert 'B. Kim.' in text
+    assert 'PUBLICATIONS' not in text and 'AWARDS' not in text and 'Example Scholarship' not in text
+    assert not ats_parse.check(d) and not fact_ids.check(d)
+
+
 def test_latex_prints_publications_section(tmp_path):
     resume = {"person": {"name": "A", "email": "", "phone": "", "location": "", "links": {}},
               "layout": {"presentation": "research"}, "summary": "", "courses": [],
