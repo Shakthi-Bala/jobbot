@@ -157,6 +157,12 @@ def profile_report(today: date | None = None) -> list[tuple[str, str, str]]:
     try:
         tailor.publications(profile)
         tailor.awards(profile)
+        if profile['preferences'].get('resume_style') == 'v9':
+            from . import latex
+            if not latex.engine():
+                out.append((FAIL, 'resume_style', 'the V9 resume style requires Tectonic or TeX Live'))
+            if not tailor.base_skill_groups(profile):
+                out.append((FAIL, 'resume_style', 'the V9 resume style requires verified resume_skill_groups'))
     except core.JobbotError as e:
         out.append((FAIL, "profile", str(e)))
     for pub in profile.get("publications") or []:

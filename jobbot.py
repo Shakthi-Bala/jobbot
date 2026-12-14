@@ -438,19 +438,26 @@ def cmd_master(a):
     from agents import master
     if a.draft:
         print(f"wrote {core.display(master.draft())}")
+    posting_text = ''
     if a.for_job:
         from agents import versions
         conn = core.connect()
-        a.family = versions.assign(conn, a.for_job)
+        try:
+            a.family = versions.assign(conn, a.for_job)
+            posting_text = core.get_job(conn, a.for_job)['raw_text'] or ''
+        finally:
+            conn.close()
         print(f"{a.for_job}: {versions.LABELS.get(a.family, a.family)} version")
     saved = master.load() if a.family == "all" else None
     if a.family == "all" and not saved:
         raise core.JobbotError('No saved master yet; run `job master --draft`')
     families = list(saved["families"]) if saved else [a.family]
     for fam in families:
-        r = master.render(None if fam == "full" else fam)
+        r = master.render(None if fam == 'full' else fam, posting_text=posting_text)
         bad = [f"{k}: {p}" for k, v in r["results"].items() for p in v]
-        print(f"{r['dir'].name}/resume.pdf  " + ("all checks pass" if not bad else f"{len(bad)} problem(s)"))
+        output = r['dir'] / 'resume.pdf'
+        print(f"{r['dir'].name}/resume.pdf  " + ('all checks pass' if not bad else
+              f"{len(bad)} problem(s)" + ('' if output.exists() else '; PDF withheld')))
         for b in bad:
             print("   -", b)
 

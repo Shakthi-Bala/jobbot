@@ -82,4 +82,4 @@ Validate the answers and rerun the paused command. Report any evidence gaps.”
   Documentation screenshots and recordings must identify their data source.
 
 Explicit candidate typography requests override the default 11-point layout rule.
-Use the documented compact LaTeX preferences; never shrink type automatically.
+When the private profile sets `resume_style: v9`, keep that layout on every generated résumé. Tailor wording and evidence, not the section order, typography, project counts or disclosure policy. Never shrink type automatically.

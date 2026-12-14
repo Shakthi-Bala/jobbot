@@ -23,6 +23,8 @@ For team projects, state what you personally implemented. For benchmarks, record
 
 ## Résumé and cover-letter preferences
 
+To lock the V9 one-page layout for this profile, set `preferences.resume_style: v9`. It fixes 9 pt TeX Gyre Heros, 0.4-inch margins, Summary → Education → Experience → Projects → Publications (when cleared) → Technical Skills, no Awards, and the verified base skills groups. Job tailoring changes evidence and orders skills within each group; it cannot change those presentation settings. Checks require a cited summary and exactly four projects with two distinct bullets each. The V9 renderer requires LaTeX rather than silently substituting Typst. Master PDF exports use the same contract and withhold a PDF if the saved source cannot meet it; the master YAML remains your full evidence bank.
+
 Add the settings you need under `preferences` in your private profile. This example is not the default for every installation:
 
 ```yaml
@@ -72,7 +74,7 @@ python jobbot.py master --draft
 python jobbot.py master --family perception
 ```
 
-Drafting a master can require an AI task. Rendering an existing master does not require a new writing call. Families include `perception`, `rl`, `robotics_swe`, and `ml`; use `python jobbot.py master --help` for the full CLI choices. Master text is source material, not an independent quality endorsement.
+Drafting a master can require an AI task. Rendering an existing master does not require a new writing call. With V9, the default master PDF uses the first saved family rather than exporting a full multi-page CV. Families include `perception`, `rl`, `robotics_swe`, and `ml`; use `python jobbot.py master --help` for the full CLI choices. Master text is source material, not an independent quality endorsement.
 
 Each scored job also gets a résumé version: the family whose keywords best match the posting (title weighted highest). `python jobbot.py version JOB_ID` shows the choice and its keyword scores, `version JOB_ID rl` overrides it (kept through re-scoring), `version JOB_ID auto` drops the override, and `master --for JOB_ID` renders that family's one-pager. The weekly review reports outcomes by version.
 

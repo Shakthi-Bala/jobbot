@@ -69,30 +69,50 @@ def content_for(master: dict, profile: dict, family: str | None) -> dict:
     entries = {e["id"]: e for e in profile.get("experience", []) + profile.get("projects", [])}
     exp_ids = [e["id"] for e in profile.get("experience", [])]
     proj_ids = [e["id"] for e in profile.get("projects", [])]
+    v9 = core.resume_preferences(profile).get('resume_style') == 'v9'
+    if v9 and family is None:
+        family = next(iter(master['families']), None)
     plan = master["families"].get(family) if family else None
     if family and not plan:
         raise core.JobbotError(f"Unknown family {family!r}; choose from {list(master['families'])}")
+
+    visible_facts = core.profile_ids(tailor.resume_profile(profile))
 
     def pick(ids: list[str], kind: str) -> list[dict]:
         items = []
         for ref in ids:
             bullets = master["entries"].get(ref, [])
             if family:
-                bullets = [b for b in bullets if family in b.get("families", [])]
-                bullets = bullets[:MAX_BULLETS[kind]]
+                relevant = [b for b in bullets if family in b.get('families', [])]
+                bullets = (relevant + [b for b in bullets if b not in relevant]
+                           if v9 and kind == 'projects' else relevant)
+                if not v9:
+                    bullets = bullets[:MAX_BULLETS[kind]]
             if ref not in entries or tailor.excluded(entries[ref]):
                 continue
             # The profile may have changed since the master was written: keep only
             # bullets whose facts still belong to this entry.
             allowed = set(entries[ref].get("facts", []))
-            bullets = [b for b in bullets if b["fact_ids"] and set(b["fact_ids"]) <= allowed]
-            if bullets:
+            bullets = [b for b in bullets if b['fact_ids'] and set(b['fact_ids']) <= allowed & visible_facts]
+            if v9:
+                unique: dict[str, dict] = {}
+                for b in bullets:
+                    text = core.claim_text(b['text'])
+                    if text:
+                        unique.setdefault(text, b)
+                bullets = list(unique.values())[:MAX_BULLETS[kind]]
+            if bullets and (not v9 or kind != 'projects' or len(bullets) == 2):
                 items.append({"ref_id": ref, "bullets": [
                     {"text": b["text"], "fact_ids": b["fact_ids"]} for b in bullets]})
         return items
 
     experience = pick(plan["experience"] if plan else exp_ids, "experience")
-    projects = pick(plan["projects"] if plan else proj_ids, "projects")
+    project_ids = plan['projects'] if plan else proj_ids
+    if v9:
+        project_ids = list(dict.fromkeys(project_ids + proj_ids))
+    projects = pick(project_ids, 'projects')
+    if v9:
+        experience, projects = experience[:3], projects[:4]
     cats = set(plan["skill_categories"]) if plan else None
     skills = [{"skill": s["skill"], "fact_ids": s["evidence"], "category": s.get("category", "Skills")}
               for s in profile.get("skills", [])
@@ -100,15 +120,19 @@ def content_for(master: dict, profile: dict, family: str | None) -> dict:
               and (cats is None or s.get("category") in cats)]
     summary = master["summaries"].get(family) if family else (
         master["summaries"].get(next(iter(master["summaries"]), ""), None))
+    if summary and not set(summary.get('fact_ids', [])) <= visible_facts:
+        summary = None
     return {"summary": summary, "experience": experience, "projects": projects,
             "skills": skills, "cover_letter": [], "answers": [],
             "rationale": f"Master resume ({family or 'full'})."}
 
 
-def render(family: str | None = None) -> dict:
+def render(family: str | None = None, posting_text: str = '') -> dict:
     import sys
     sys.path.insert(0, str(core.ROOT))
-    from checks import banned_phrases, fact_ids, length_limits, numbers_match, ats_parse, pending_results, disclosure
+    from checks import (ats_parse, banned_phrases, disclosure, fact_ids, length_limits,
+                        numbers_match, page_layout, pending_results, required_content)
+    from checks._lib import meta
 
     master, profile = load(), core.load_profile()
     if not master:
@@ -116,7 +140,7 @@ def render(family: str | None = None) -> dict:
     content = content_for(master, profile, family)
     label = master["families"][family]["label"] if family else "Full master CV"
     job = {"id": f"Master_Resume_{family or 'full'}", "company": "(master)", "title": label,
-           "req_id": None, "url": None, "location": ""}
+           'req_id': None, 'url': None, 'location': '', 'raw_text': posting_text}
     pages = 1 if family else 2
     d = tailor.write_packet(job, content, profile, version=1,
                             pages=pages, pages_reason="family one-pager" if family else "full master CV")
@@ -126,7 +150,13 @@ def render(family: str | None = None) -> dict:
     checks = {"fact_ids": fact_ids.check, "numbers_match": numbers_match.check,
               "banned_phrases": banned_phrases.check, "ats_parse": ats_parse.check,
               "pending_results": pending_results.check, "disclosure": disclosure.check}
-    if family:  # the full master is allowed to run long
-        checks["length_limits"] = length_limits.check
+    info = meta(d)
+    if family or info.get('resume_style') == 'v9':
+        checks['length_limits'] = length_limits.check
     results = {name: fn(d) for name, fn in checks.items()}
+    if info.get('resume_style') == 'v9':
+        results['required_content'] = required_content.resume_requirements(d, profile['preferences'], info)
+        results['page_layout'] = page_layout.check(d)
+        if any(results.values()):
+            (d / 'resume.pdf').unlink(missing_ok=True)
     return {"dir": d, "results": results}

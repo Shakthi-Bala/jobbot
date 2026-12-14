@@ -155,9 +155,9 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
                     "names_tex": Raw(", ".join((escape(n).replace("~", " ") if layout.get("skills_natural_wrap") else escape(n).replace(" ", "~")) for n in g["items"]))}
                    for g in resume.get("skills", [])],
         "courses": resume.get("courses", []),
-        "experience_title": (("Research Experience" if research else "Experience")
+        "experience_title": (("Research Experience" if research and not pubs_after_projects else "Experience")
                              if presentation == "research" else
-                             ("RESEARCH EXPERIENCE" if research else "EXPERIENCE")),
+                             ("RESEARCH EXPERIENCE" if research and not pubs_after_projects else "EXPERIENCE")),
         "education_title": "Education" if presentation == "research" else "EDUCATION",
         'awards_title': 'Awards' if presentation == 'research' else 'AWARDS',
         'awards': [a['text'] for a in resume.get('awards', [])],
