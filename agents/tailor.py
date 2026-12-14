@@ -159,11 +159,15 @@ def resume_profile(profile: dict) -> dict:
     return out
 
 
+def resume_title(src: dict) -> str:
+    return src.get('resume_title') or src.get('title', '')
+
+
 def heading_for(src: dict, kind: str) -> str:
     """Tagged-markdown heading for one entry. Experience headings carry the advisor."""
     if kind != "experience":
         return src["name"]
-    title = src["title"] + (f", advised by {src['advisor']}" if src.get("advisor") else "")
+    title = resume_title(src) + (f", advised by {src['advisor']}" if src.get("advisor") else "")
     return f"{title}, {src['org']}"
 
 
@@ -566,7 +570,8 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
             heading = heading_for(src, kind)
             lines.append(f"### {heading}, {dates(src)} [{src['id']}]")
             lines.extend(f"- {b['text']} {tags(b['fact_ids'])}" for b in item["bullets"])
-            out.append({"ref_id": item['ref_id'], "heading": heading, "title": src.get("title", src.get("name", "")),
+            out.append({"ref_id": item['ref_id'], "heading": heading,
+                        "title": resume_title(src) if kind == 'experience' else src.get('name', ''),
                         "org": src.get("org", ""), "location": src.get("location", ""),
                         "employer": src.get("employer", src.get("org", "")),
                         "team": src.get("team", ""),
