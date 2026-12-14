@@ -463,11 +463,13 @@ def test_requested_compact_layout_reaches_latex(job, tmp_path):
 def test_nine_point_heros_layout(tmp_path):
     resume = {'person': {'name': 'Example'}, 'layout': {
         'font_family': 'sans', 'body_font_size': 9, 'margin_in': 0.4,
+        'presentation': 'research', 'compact_spacing': True,
     }}
     tex = latex.render_tex(resume, tmp_path / 'compact.tex').read_text()
     assert r'\fontsize{9.0}{10.8}\selectfont' in tex
     assert 'left=1.016 cm, right=1.016 cm' in tex
     assert r'\setmainfont{texgyreheros}' in tex
+    assert r'\titlespacing{\section}{0pt}{3pt}{1pt}' in tex
 
 
 def test_base_skills_kept_and_exact_posting_matches_lead_their_group(job):
