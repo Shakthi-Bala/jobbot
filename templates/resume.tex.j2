@@ -167,6 +167,14 @@
     \begin{onecolentry}\textbf{Coursework:} ((( courses | join(', ') )))\end{onecolentry}
 ((* endif *))
 
+((* if publications *))
+    \section{((( publications_title )))}
+((* for p in publications *))
+    \begin{onecolentry}((* if p.byline *))((( p.byline ))) ((* endif *))\textit{((( p.title )))}. ((( p.status ))).((* if p.note *)) ((( p.note )))((* endif *))\end{onecolentry}
+((* endfor *))
+    \vspace{((( entry_gap_pt )))pt}
+((* endif *))
+
 ((* if awards *))
     \section{((( awards_title )))}
     \begin{onecolentry}((* for award in awards *))((( award )))((* if not loop.last *))\par{}((* endif *))((* endfor *))\end{onecolentry}
@@ -202,14 +210,6 @@
     \end{onecolentry}
     \vspace{((( entry_gap_pt )))pt}
 ((* endfor *))
-((* endif *))
-
-((* if publications *))
-    \section{((( publications_title )))}
-((* for p in publications *))
-    \begin{onecolentry}((* if p.byline *))((( p.byline ))) ((* endif *))\textit{((( p.title )))}. ((( p.status ))).((* if p.note *)) ((( p.note )))((* endif *))\end{onecolentry}
-((* endfor *))
-    \vspace{((( entry_gap_pt )))pt}
 ((* endif *))
 
 ((* if projects *))

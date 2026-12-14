@@ -296,7 +296,7 @@ def test_publications_reach_tagged_resume_json_and_typst_pdf(job):
     d = tailor.write_packet(job, content, profile, version=1)
     resume = json.loads((d / "resume.json").read_text())
     assert resume["publications"][0]["status"] == "In preparation for Example Conf 2027 (extended abstract)"
-    assert resume["sections"].index("publications") == resume["sections"].index("experience") + 1
+    assert resume['sections'].index('publications') == resume['sections'].index('education') + 1
     assert "### A. Lee et al. Example Optics for Depth. In preparation for Example Conf 2027 (extended abstract). [R001]" in (
         d / "resume.tagged.md").read_text()
     tailor.render(d)
@@ -311,6 +311,26 @@ def test_publications_reach_tagged_resume_json_and_typst_pdf(job):
                           capture_output=True, text=True, check=True).stdout
     flat = " ".join(text.split())
     assert "A. Lee*, B. Kim*. Example Optics for Depth." in flat and "*Equal contribution." in flat
+
+
+@pytest.mark.parametrize('format_', ['typst', 'latex'])
+def test_publications_appear_between_education_and_awards(job, format_):
+    from checks import ats_parse
+    from checks._lib import pdf_text
+
+    if format_ == 'latex' and not latex.engine():
+        pytest.skip('no LaTeX engine')
+    profile = edit_profile(add_publication(status='submitted', authors='A. Lee, B. Kim', self_name='B. Kim'))
+    profile['preferences']['resume_format'] = format_
+    profile['awards'] = [{'text': 'Audience Choice', 'facts': ['F003']}]
+    d = tailor.write_packet(job, tailor.enforce(good_packet(), profile, job['id'], ['ROS 2']), profile, version=1)
+    tailor.render(d)
+    parsed = pdf_text(d / 'resume.pdf')
+    order = json.loads((d / 'resume.json').read_text())['sections']
+    start = order.index('education')
+    assert order[start:start + 3] == ['education', 'publications', 'awards']
+    assert parsed.index('EDUCATION') < parsed.index('PUBLICATIONS') < parsed.index('AWARDS')
+    assert not ats_parse.check(d)
 
 
 def test_latex_prints_publications_section(tmp_path):
