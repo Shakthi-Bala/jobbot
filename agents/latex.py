@@ -102,8 +102,8 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         raise core.JobbotError("resume_font must be 'charter' or 'sans'")
     body_pt = float(layout.get("body_font_size", 11))
     margin_in = float(layout.get("margin_in", 1.8 / 2.54))
-    if not 10 <= body_pt <= 12 or not 0.5 <= margin_in <= 1:
-        raise core.JobbotError("resume body size must be 10–12 pt and margins 0.5–1 inch")
+    if not 9 <= body_pt <= 12 or not 0.4 <= margin_in <= 1:
+        raise core.JobbotError("resume body size must be 9–12 pt and margins 0.4–1 inch")
     compact = bool(layout.get("compact_spacing", False))
     contact = [x for x in (person.get("location"), person.get("email"), person.get("phone")) if x]
     for key, url in (person.get("links") or {}).items():
@@ -136,7 +136,7 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "entry_gap_pt": 1 if compact else (2 if presentation == 'research' else 4),
         "margin_cm": margin_in * 2.54,
         "body_font_size": body_pt,
-        "body_leading": body_pt * 1.2 if body_pt != 11 else 13.6,
+        "body_leading": round(body_pt * 1.2, 2) if body_pt != 11 else 13.6,
         "compact_spacing": compact,
         "honors_inline": bool(layout.get("honors_inline", False)),
         "font_family": font_family,

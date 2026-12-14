@@ -460,7 +460,35 @@ def test_requested_compact_layout_reaches_latex(job, tmp_path):
     assert 'Example Scholarship' in tex.split(r'\hfill')[0]
 
 
-@pytest.mark.parametrize('layout', [{'body_font_size': 9}, {'margin_in': 0.3}])
+def test_nine_point_heros_layout(tmp_path):
+    resume = {'person': {'name': 'Example'}, 'layout': {
+        'font_family': 'sans', 'body_font_size': 9, 'margin_in': 0.4,
+    }}
+    tex = latex.render_tex(resume, tmp_path / 'compact.tex').read_text()
+    assert r'\fontsize{9.0}{10.8}\selectfont' in tex
+    assert 'left=1.016 cm, right=1.016 cm' in tex
+    assert r'\setmainfont{texgyreheros}' in tex
+
+
+def test_base_skills_kept_and_exact_posting_matches_lead_their_group(job):
+    profile = core.load_profile()
+    profile['facts'].append({'id': 'F099', 'disclosure': 'private'})
+    profile['skills'].append({'skill': 'Private Tool', 'level': 'working', 'evidence': ['F099']})
+    profile['preferences'].update(resume_include_base_skills=True, resume_skill_groups={
+        'Tools': ['PyTorch', 'ROS 2', 'Private Tool', 'Not Verified'],
+        'Duplicate': ['ROS 2'],
+    })
+    job = dict(job, raw_text='ROS2 experience is required; ROS 2 preferred.')
+    content = tailor.enforce(good_packet(), profile, job['id'], [])
+    content['skills'] = []  # inventory, not model selection, governs opted-in output
+    d = tailor.write_packet(job, content, profile, version=1)
+    assert json.loads((d / 'resume.json').read_text())['skills'] == [
+        {'category': 'Tools', 'items': ['ROS 2', 'PyTorch']},
+    ]
+    assert 'Tools: ROS 2, PyTorch' in (d / 'resume.tagged.md').read_text()
+
+
+@pytest.mark.parametrize('layout', [{'body_font_size': 8}, {'margin_in': 0.3}])
 def test_unsafe_layout_sizes_are_rejected(layout):
     with pytest.raises(core.JobbotError):
         latex.context({'person': {}, 'layout': layout})

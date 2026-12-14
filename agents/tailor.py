@@ -270,6 +270,10 @@ def draft(conn, job_id: str, feedback: list[dict | str] | None = None) -> Tailor
         user += (f"\nEach selected project requires at least {prefs['resume_min_project_bullets']} "
                  "distinct, substantive bullets supported by that project's facts. "
                  "Use implementation and evaluation/capability points; do not pad or repeat a sentence.")
+    if prefs.get('resume_include_base_skills'):
+        user += ('\n\nThe configured resume_skill_groups are the fixed, evidence-backed Skills list. '
+                 'The renderer keeps that list and orders posting matches first in each group. '
+                 'Budget page space for it; use the experience and projects for role-specific evidence.')
     kw = ats.classify(ats.posting_keywords(job), profile, None)
     user += ("\n\n## Supported posting terminology (diagnostic, not a coverage target)\n"
              "Use a term only where it accurately explains a selected contribution. "
@@ -395,6 +399,26 @@ def group_skills(skills: list[dict], groups, profile: dict | None = None) -> lis
                 names.append(by_name[key]["skill"])
         if names and g.category.strip():
             out.append({"category": g.category.strip(), "skills": names})
+    return out
+
+
+def base_skill_groups(profile: dict, posting_text: str = '') -> dict[str, list[dict]]:
+    """Resolve the curated base list; exact posting matches lead each group."""
+    from . import ats
+
+    groups = profile.get('preferences', {}).get('resume_skill_groups', {})
+    approved = {s['skill']: s for s in select_skills(
+        [name for names in groups.values() for name in names], resume_profile(profile), [])}
+    seen: set[str] = set()
+    out = {}
+    for category, names in groups.items():
+        items = []
+        for name in names:
+            if name in approved and name not in seen:
+                items.append(approved[name])
+                seen.add(name)
+        if items:
+            out[category] = sorted(items, key=lambda s: not ats.mentions(s['skill'], posting_text))
     return out
 
 
@@ -616,6 +640,8 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
             continue
         category = category_for_skill.get(sk['skill'], sk.get('category', 'Skills'))
         groups.setdefault(category, []).append(sk)
+    if profile.get('preferences', {}).get('resume_include_base_skills'):
+        groups = base_skill_groups(profile, dict(job).get('raw_text') or '')
     if groups:
         lines.extend(["", "## Skills"])
         for cat, items in groups.items():
