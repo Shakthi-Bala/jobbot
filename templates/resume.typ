@@ -96,3 +96,10 @@
     #if e.details.len() > 0 { list(..e.details) }
   ]
 ]
+
+// ---- awards -----------------------------------------------------------------
+#let awards = d.at("awards", default: ())
+#if awards.len() > 0 [
+  = Awards
+  #list(..awards.map(a => a.text))
+]

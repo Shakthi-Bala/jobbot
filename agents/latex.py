@@ -154,6 +154,8 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
                              if presentation == "research" else
                              ("RESEARCH EXPERIENCE" if research else "EXPERIENCE")),
         "education_title": "Education" if presentation == "research" else "EDUCATION",
+        'awards_title': 'Awards' if presentation == 'research' else 'AWARDS',
+        'awards': [a['text'] for a in resume.get('awards', [])],
         "projects_title": "Selected Projects" if presentation == "research" else "PROJECTS",
         "publications_title": "Publications" if presentation == "research" else "PUBLICATIONS",
         "publications": [{"byline": _byline(p), "title": p["title"], "status": p["status"],

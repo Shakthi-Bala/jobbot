@@ -94,7 +94,7 @@ class TailoredPacket(BaseModel):
     skills: list[str] = Field(description="Skill names from profile.skills only")
     skill_groups: list[SkillGroup] = Field(
         default_factory=list,
-        description="How the Skills section reads for THIS posting: at most four rows, the row "
+        description="How the Skills section reads for THIS posting: up to five groups, the group "
                     "the posting cares about most first. Empty list keeps the profile's grouping")
     cover_letter: list[Paragraph] = Field(description="Empty list if no cover letter")
     answers: list[Answer]

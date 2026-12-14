@@ -32,7 +32,9 @@ XYZ_GUIDANCE = (
     "placeholders in the resume. Record missing outcome evidence in rationale. "
     "Write naturally in one or two rendered lines, without repeating the literal "
     "formula. Supporting bullets may explain implementation or evaluation conditions "
-    "without manufacturing another outcome. Preserve team credit, benchmark "
+    "without manufacturing another outcome. Name the timed component or evaluated data "
+    "in the result sentence so the scope is clear without a long list of exclusions. "
+    "Preserve team credit, benchmark "
     "limitations, ongoing-work status and physical versus simulated boundaries.\n"
 )
 
@@ -122,13 +124,29 @@ def publications(profile: dict) -> list[dict]:
     return out
 
 
+def awards(profile: dict) -> list[dict]:
+    """Candidate-approved award wording, never invented by the writer."""
+    known = core.profile_ids(profile)
+    private = {f['id'] for f in profile.get('facts', []) if f.get('disclosure') == 'private'}
+    result = []
+    for award in profile.get('awards') or []:
+        if excluded(award):
+            continue
+        text, ids = award.get('text'), award.get('facts')
+        if (not isinstance(text, str) or not text.strip() or not isinstance(ids, list)
+                or not ids or any(not isinstance(i, str) or i not in known or i in private for i in ids)):
+            raise core.JobbotError('Each visible award needs text and non-private fact IDs')
+        result.append({'text': core.claim_text(text), 'fact_ids': ids})
+    return result
+
+
 def publication_line(pub: dict) -> str:
     line = (f"{pub['byline']} " if pub["byline"] else "") + f"{pub['title']}. {pub['status']}."
     return line + (f" {pub['note']}" if pub.get("note") else "")
 
 
 def excluded(entry: dict) -> bool:
-    """profile entries marked `resume_exclude: true` never reach a resume."""
+    """Keep excluded and private entries out of resumes."""
     return bool(entry.get("resume_exclude") or entry.get("disclosure") == "private")
 
 
@@ -555,6 +573,11 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
                         "bullets": [b["text"] for b in item["bullets"]]})
         return out
 
+    visible_awards = awards(profile)
+    if visible_awards:
+        lines.extend(['', '## Awards'])
+        lines.extend(f"- {a['text']} {tags(a['fact_ids'])}" for a in visible_awards)
+
     exp_json = section("Experience", content["experience"], "experience")
     pubs = publications(profile)
     if pubs:
@@ -601,7 +624,8 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
         "courses": ((profile.get("education") or [{}])[0].get("coursework", []) or [])
         if profile.get("preferences", {}).get("resume_coursework", True) else [],
         "sections": ["summary", "skills", "experience"] + (["publications"] if pubs else [])
-        + ["projects", "education"],
+        + ['projects', 'education'] + (['awards'] if visible_awards else []),
+        'awards': visible_awards,
         "education": edu_json, "experience": exp_json, "publications": pubs, "projects": proj_json,
         "skills": [{"category": c, "items": [sk["skill"] for sk in items]}
                    for c, items in groups.items()],
@@ -693,11 +717,13 @@ def render(d: Path) -> list[Path]:
                                 ["education", "skills", "experience", "publications", "projects"])
             if not data.get("publications"):
                 data["sections"].remove("publications")
+            if data.get('awards'):
+                data['sections'].insert(1, 'awards')
             if show_summary and data.get("summary"):
                 data["sections"].insert(0, "summary")
             data["section_headings"] = {name: ctx[f"{name}_title"]
                                         for name in ("education", "experience", "publications",
-                                                     "projects", "skills")}
+                                                     "projects", "skills", "awards")}
             # Keep the render description in sync with what the PDF includes.
             if not show_summary:
                 data["summary"] = ""
