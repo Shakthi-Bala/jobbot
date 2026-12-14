@@ -71,8 +71,10 @@
   = Projects
   #for p in d.projects [
     #let urls = p.links.values().filter(is-url)
+    #let labels = pubs.filter(pub => pub.at("project_ref", default: none) != none
+      and pub.project_ref == p.at("ref_id", default: none)).map(pub => pub.heading_status)
     #entry(
-      [#p.heading#if urls.len() > 0 [ #h(0.4em)#text(size: 8.5pt, weight: "regular", fill: muted)[#urls.map(u => link(u, short(u))).join(sep)]]],
+      [#p.heading#if labels.len() > 0 [#sep#text(weight: "regular", labels.join(" | "))]#if urls.len() > 0 [ #h(0.4em)#text(size: 8.5pt, weight: "regular", fill: muted)[#urls.map(u => link(u, short(u))).join(sep)]]],
       p.dates)
     #list(..p.bullets)
   ]

@@ -358,6 +358,28 @@ def test_project_citation_and_hidden_awards(job, format_):
     assert not ats_parse.check(d) and not fact_ids.check(d)
 
 
+@pytest.mark.parametrize('format_', ['typst', 'latex'])
+def test_publication_status_next_to_linked_project(job, format_):
+    from checks import ats_parse
+    from checks._lib import pdf_text
+
+    if format_ == 'latex' and not latex.engine():
+        pytest.skip('no LaTeX engine')
+    profile = edit_profile(add_publication(status='submitted', project_ref='P001'))
+    profile['preferences']['resume_format'] = format_
+    content = tailor.enforce(good_packet(), profile, job['id'], ['ROS 2'])
+    d = tailor.write_packet(job, content, profile, version=1)
+    tailor.render(d)
+    assert 'PUBLICATIONS' in pdf_text(d / 'resume.pdf')
+    text = pdf_text(d / 'resume.pdf')
+    assert 'Submitted to Example Conf 2027' in text.split('PROJECTS', 1)[1].split('PUBLICATIONS', 1)[0]
+    assert not ats_parse.check(d)
+    profile['publications'][0]['disclosure'] = 'private'
+    tailor.write_packet(job, content, profile, version=2)
+    tailor.render(d)
+    assert 'Example Conf 2027' not in pdf_text(d / 'resume.pdf')
+
+
 def test_latex_prints_publications_section(tmp_path):
     resume = {"person": {"name": "A", "email": "", "phone": "", "location": "", "links": {}},
               "layout": {"presentation": "research"}, "summary": "", "courses": [],
