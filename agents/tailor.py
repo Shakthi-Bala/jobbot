@@ -203,7 +203,7 @@ RESEARCH_ASK_RE = re.compile(r"\b(publications?|publication record|ph\.?\s?d|fir
 
 def decide_pages(job, parsed: dict, profile: dict) -> tuple[int, str]:
     """1 or 2 pages for this job, and why. preferences.resume_pages: auto | 1 | 2."""
-    pref = profile.get("preferences", {}).get("resume_pages", "auto")
+    pref = core.resume_preferences(profile).get('resume_pages', 'auto')
     if str(pref) in ("1", "2"):
         return int(pref), f"fixed by preferences.resume_pages = {pref}"
     if RESEARCH_TITLE_RE.search(job["title"] or ""):
@@ -215,7 +215,7 @@ def decide_pages(job, parsed: dict, profile: dict) -> tuple[int, str]:
 
 def resume_format(profile: dict) -> str:
     """preferences.resume_format: latex (my_resume/main.tex style) | typst."""
-    return profile.get("preferences", {}).get("resume_format", "typst")
+    return core.resume_preferences(profile).get('resume_format', 'typst')
 
 
 def wants_cover_letter(parsed: dict, profile: dict) -> bool:
@@ -268,7 +268,11 @@ def draft(conn, job_id: str, feedback: list[dict | str] | None = None) -> Tailor
                 if pages == 1 else
                 "Use the room for depth: more research entries, projects and results, "
                 "but every line must still earn its place."))
-    if prefs.get('resume_min_project_bullets'):
+    if prefs.get('resume_style') == 'v9':
+        user += ('\nUse exactly four projects with exactly two distinct evidence-backed bullets each, '
+                 'and a concise cited summary. The V9 layout and technical skills list are fixed; '
+                 'tailor the evidence and wording, not the layout.')
+    elif prefs.get('resume_min_project_bullets'):
         user += (f"\nEach selected project requires at least {prefs['resume_min_project_bullets']} "
                  "distinct, substantive bullets supported by that project's facts. "
                  "Use implementation and evaluation/capability points; do not pad or repeat a sentence.")
@@ -534,11 +538,19 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
     # Every renderer and check sees identical, single-line claim text, including
     # master-resume material and the final unslop rewrite.
     content = copy.deepcopy(content)
+    prefs = core.resume_preferences(profile)
+    profile = dict(profile, preferences=prefs)
+    if prefs.get('resume_style') == 'v9':
+        pages, pages_reason = 1, 'fixed by the V9 resume style'
     questions = posting_questions(job)
     content['answers'] = [dict(a, question=questions[core.normalize(a['question'])])
                           for a in content['answers'] if core.normalize(a['question']) in questions]
     if content.get('summary'):
         content['summary']['text'] = core.claim_text(content['summary']['text'])
+        if prefs.get('resume_style') == 'v9':
+            refs = content['summary'].get('fact_ids', [])
+            if not refs or not set(refs) <= core.profile_ids(resume_profile(profile)):
+                content['summary'] = None
     for entry in content['experience'] + content['projects']:
         for bullet in entry['bullets']:
             bullet['text'] = core.claim_text(bullet['text'])
@@ -558,6 +570,8 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
             "version": version, "created_at": core.now(),
             "pages": pages, "pages_reason": pages_reason, "format": resume_format(profile),
             "show_summary": bool(profile.get("preferences", {}).get("resume_summary", False))}
+    if prefs.get('resume_style') == 'v9':
+        meta['resume_style'] = 'v9'
     meta['min_projects'] = int(profile.get('preferences', {}).get('resume_min_projects', 0))
     meta['min_project_bullets'] = int(profile.get('preferences', {}).get('resume_min_project_bullets', 0))
     (d / "meta.json").write_text(core.dumps(meta))
@@ -568,7 +582,6 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
     summary = content.get("summary") if meta["show_summary"] else None
     if summary:
         lines += ["## Summary", f"- {summary['text']} {tags(summary['fact_ids'])}", ""]
-    prefs = profile.get('preferences', {})
     configured_awards = awards(profile)
     visible_awards = configured_awards if prefs.get('resume_show_awards', True) else []
     award_names = {core.normalize(a['text']) for a in configured_awards}
@@ -796,6 +809,9 @@ def render(d: Path) -> list[Path]:
                 e["details"] = []
             (d / "resume.json").write_text(core.dumps(data))
         else:
+            if meta.get('resume_style') == 'v9':
+                raise core.JobbotError('The V9 resume style requires a LaTeX engine; install Tectonic or TeX Live. '
+                                       'The editable resume.tex was saved, but no substitute PDF was generated.')
             note.write_text("No LaTeX engine is installed, so resume.pdf is the Typst fallback "
                             "(used for checks). Compile resume.tex on Overleaf, or install "
                             "tectonic / texlive, then re-run the packet.\n")

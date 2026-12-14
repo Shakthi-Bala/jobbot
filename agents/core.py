@@ -141,6 +141,30 @@ def load_yaml(path: Path, default: Any = None) -> Any:
         return yaml.safe_load(f) or default
 
 
+# The named style is a render contract, not a suggestion to the writer.
+RESUME_STYLE_V9: dict[str, Any] = {
+    'resume_style': 'v9', 'resume_format': 'latex', 'resume_pages': 1,
+    'resume_font': 'sans', 'resume_body_font_size': 9, 'resume_margin_in': 0.4,
+    'resume_presentation': 'research', 'resume_compact_spacing': True,
+    'resume_compact_education': True, 'resume_honors_inline': True,
+    'resume_graduation_only': True, 'resume_coursework': False,
+    'resume_summary': True, 'resume_show_awards': False, 'resume_skills_last': True,
+    'resume_publications_in_projects': False, 'resume_publications_after_projects': True,
+    'resume_skills_natural_wrap': True, 'resume_include_base_skills': True,
+    'resume_min_projects': 4, 'resume_min_project_bullets': 2,
+}
+
+
+def resume_preferences(profile: dict) -> dict:
+    prefs = profile.get('preferences', {})
+    style = prefs.get('resume_style')
+    if style is None:
+        return prefs
+    if style != 'v9':
+        raise JobbotError(f'Unknown resume_style: {style!r}')
+    return prefs | RESUME_STYLE_V9
+
+
 def load_profile() -> dict:
     path = DATA / "profile.yaml"
     if not path.exists():
@@ -151,7 +175,7 @@ def load_profile() -> dict:
         )
     profile = load_yaml(path)
     profile.setdefault("facts", [])
-    profile.setdefault("preferences", {})
+    profile['preferences'] = resume_preferences(profile)
     profile.setdefault("targets", {})
     profile.setdefault("networking", {})
     return profile
