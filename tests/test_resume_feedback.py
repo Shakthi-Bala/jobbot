@@ -254,6 +254,17 @@ def test_awards_reject_unknown_or_private_citations(fact):
         tailor.awards(profile)
 
 
+def test_candidate_approved_resume_title_preserves_source_role(job):
+    profile = core.load_profile()
+    original = entry(profile, 'X001')['title']
+    entry(profile, 'X001')['resume_title'] = 'Graduate Perception Researcher'
+    content = tailor.enforce(good_packet(), profile, job['id'], ['ROS 2'])
+    d = tailor.write_packet(job, content, profile, version=1)
+    assert entry(profile, 'X001')['title'] == original
+    assert '### Graduate Perception Researcher,' in (d / 'resume.tagged.md').read_text()
+    assert json.loads((d / 'resume.json').read_text())['experience'][0]['title'] == 'Graduate Perception Researcher'
+
+
 def test_publication_status_wording_comes_from_code():
     pubs = tailor.publications({"publications": [
         {"id": "R001", "title": "A", "venue": "V 2027", "status": "in_preparation"},

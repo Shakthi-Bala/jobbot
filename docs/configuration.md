@@ -51,7 +51,7 @@ The LaTeX template uses an 11-point body and single line spacing. It supports co
 
 Use optional `awards` entries with candidate-approved `text` and a list of supporting `facts` IDs. They render as a compact section near Education and retain citations in the private tagged source. Matching education honors are listed only under Awards. Mark private or omitted entries `resume_exclude: true`.
 
-To group consecutive roles at one employer, set their shared `employer` and distinct `team` fields explicitly. Preserve original organizations, titles, and dates; the renderer does not infer shared employers from similar names.
+To group consecutive roles at one employer, set their shared `employer` and distinct `team` fields explicitly. Preserve original organizations, titles, and dates; the renderer does not infer shared employers from similar names. Use an optional, candidate-approved `resume_title` for a descriptive label that preserves the role's scope and level. The profile's original `title` stays unchanged.
 
 Set `advisor` on a research role to print it in the heading, for example `Vision Lab | Student Researcher, advised by Prof. A. Lee`. Hiring managers in research often recognize a PI before a lab acronym. `advisor` is public résumé text; `verifier` stays a private note and is never used as an advisor. Add `resume_exclude: true` to an experience or project entry to keep it off every résumé and master draft; code drops it even if a writer selects it.
 
