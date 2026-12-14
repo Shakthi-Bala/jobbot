@@ -105,6 +105,7 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
     if not 9 <= body_pt <= 12 or not 0.4 <= margin_in <= 1:
         raise core.JobbotError("resume body size must be 9–12 pt and margins 0.4–1 inch")
     compact = bool(layout.get("compact_spacing", False))
+    dense = compact and body_pt == 9
     contact = [x for x in (person.get("location"), person.get("email"), person.get("phone")) if x]
     for key, url in (person.get("links") or {}).items():
         if isinstance(url, str) and url.startswith("http"):
@@ -133,7 +134,8 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "presentation": presentation,
         "compact_education": bool(layout.get("compact_education", False)),
         "courses_in_education": bool(layout.get("coursework_in_education", False)),
-        "entry_gap_pt": 1 if compact else (2 if presentation == 'research' else 4),
+        "entry_gap_pt": 0.5 if dense else (1 if compact else (2 if presentation == 'research' else 4)),
+        "dense_spacing": dense,
         "margin_cm": margin_in * 2.54,
         "body_font_size": body_pt,
         "body_leading": round(body_pt * 1.2, 2) if body_pt != 11 else 13.6,
