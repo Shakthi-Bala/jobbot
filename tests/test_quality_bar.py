@@ -136,6 +136,18 @@ def test_page_layout_flags_an_underfilled_page_and_typst_fallback(packet):
     assert any("Typst fallback" in p for p in page_layout.check(packet))
 
 
+def test_page_layout_estimate_uses_configured_latex_dimensions(packet, monkeypatch):
+    _set_prefs(resume_max_bottom_blank_in=0.8)
+    monkeypatch.setattr(page_layout, 'bottom_blank_in', lambda _: 1.17)
+    meta_path = packet / 'meta.json'
+    meta_path.write_text(json.dumps(json.loads(meta_path.read_text()) | {'format': 'latex'}))
+    path = packet / 'resume.json'
+    resume = json.loads(path.read_text())
+    resume['layout'].update(body_font_size=9, margin_in=0.4)
+    path.write_text(json.dumps(resume))
+    assert any('about 5 more line(s) fit' in message for message in page_layout.check(packet))
+
+
 def test_force_builds_a_skipped_posting_but_never_a_blocked_one(job, monkeypatch):
     conn = core.connect()
     conn.execute("INSERT INTO fit (job_id, score, decision, strengths_json, gaps_json, "

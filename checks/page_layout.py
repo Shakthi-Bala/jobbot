@@ -6,6 +6,7 @@ type to fit was over-written. Both are content problems, so the message tells th
 writer roughly how many lines to add. The limit is preferences.resume_max_bottom_blank_in
 (inches of empty page above the bottom edge, margin included); unset = not checked.
 """
+import json
 import sys
 from pathlib import Path
 
@@ -46,7 +47,13 @@ def check(d: Path) -> list[str]:
         return bad
     blank = bottom_blank_in(pdf)
     if blank > float(limit):
-        lines = max(1, int((blank - BOTTOM_MARGIN_IN) * 72 // LINE_PT))
+        margin, leading = BOTTOM_MARGIN_IN, LINE_PT
+        source = d / 'resume.json'
+        if info.get('format') == 'latex' and not (d / 'LATEX_NOTE.md').exists() and source.exists():
+            from agents import latex
+            layout = latex.context(json.loads(source.read_text()))
+            margin, leading = layout['margin_cm'] / 2.54, layout['body_leading']
+        lines = max(1, int((blank - margin) * 72 // leading))
         bad.append(f"resume leaves {blank:.2f} in empty at the bottom of the page (limit {float(limit):g}): "
                    f"about {lines} more line(s) fit. Add supported detail to the most relevant "
                    "entries or one more relevant project; do not pad, enlarge type or add a summary")
