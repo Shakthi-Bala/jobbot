@@ -167,7 +167,7 @@
     \begin{onecolentry}\textbf{Coursework:} ((( courses | join(', ') )))\end{onecolentry}
 ((* endif *))
 
-((* if publications *))
+((* if publications and not publications_in_projects *))
     \section{((( publications_title )))}
 ((* for p in publications *))
     \begin{onecolentry}((* if p.byline *))((( p.byline ))) ((* endif *))\textit{((( p.title )))}. ((( p.status ))).((* if p.note *)) ((( p.note )))((* endif *))\end{onecolentry}
@@ -212,7 +212,7 @@
 ((* endfor *))
 ((* endif *))
 
-((* if projects *))
+((* if projects or (publications_in_projects and publications) *))
     \section{((( projects_title )))}
 ((* for p in projects *))
 ((* if presentation == 'research' *))
@@ -235,6 +235,11 @@
     \end{onecolentry}
     \vspace{((( entry_gap_pt )))pt}
 ((* endfor *))
+((* if publications_in_projects *))
+((* for p in publications *))
+    \begin{onecolentry}\textbf{Publication:} ((* if p.byline *))((( p.byline ))) ((* endif *))\textit{((( p.title )))}. ((( p.status ))).((* if p.note *)) ((( p.note )))((* endif *))\end{onecolentry}
+((* endfor *))
+((* endif *))
 ((* endif *))
 
 ((* if skills_last *))

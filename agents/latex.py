@@ -160,6 +160,7 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         'awards': [a['text'] for a in resume.get('awards', [])],
         "projects_title": "Selected Projects" if presentation == "research" else "PROJECTS",
         "publications_title": "Publications" if presentation == "research" else "PUBLICATIONS",
+        'publications_in_projects': bool(layout.get('publications_in_projects')),
         "publications": [{"byline": _byline(p), "title": p["title"], "status": p["status"],
                           "note": p.get("note", "")}
                          for p in resume.get("publications", [])],
