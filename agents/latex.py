@@ -81,13 +81,15 @@ def _href(url: str, label: str) -> Raw:
 
 
 def _env() -> jinja2.Environment:
-    return jinja2.Environment(
+    env = jinja2.Environment(
         loader=jinja2.FileSystemLoader(str(core.TEMPLATES)),
         block_start_string="((*", block_end_string="*))",
         variable_start_string="(((", variable_end_string=")))",
         comment_start_string="((#", comment_end_string="#))",
         trim_blocks=True, lstrip_blocks=True, autoescape=False,
         finalize=escape, undefined=jinja2.StrictUndefined)
+    env.filters['rendered_tex'] = Raw
+    return env
 
 
 def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
@@ -106,6 +108,7 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         raise core.JobbotError("resume body size must be 9–12 pt and margins 0.4–1 inch")
     compact = bool(layout.get("compact_spacing", False))
     dense = compact and body_pt == 9
+    pubs_after_projects = bool(layout.get('publications_after_projects')) and not layout.get('publications_in_projects')
     contact = [x for x in (person.get("location"), person.get("email"), person.get("phone")) if x]
     for key, url in (person.get("links") or {}).items():
         if isinstance(url, str) and url.startswith("http"):
@@ -142,7 +145,7 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "compact_spacing": compact,
         "honors_inline": bool(layout.get("honors_inline", False)),
         "font_family": font_family,
-        "skills_last": bool(layout.get("skills_last", False)),
+        "skills_last": pubs_after_projects or bool(layout.get("skills_last", False)),
         "summary": resume.get("summary") if show_summary else "",
         "education": [{"school": e["school"], "degree": e["degree"], "dates": e["dates"],
                        "gpa": e.get("gpa"), "honors": e.get("honors") or []}
@@ -158,13 +161,14 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "education_title": "Education" if presentation == "research" else "EDUCATION",
         'awards_title': 'Awards' if presentation == 'research' else 'AWARDS',
         'awards': [a['text'] for a in resume.get('awards', [])],
-        "projects_title": "Selected Projects" if presentation == "research" else "PROJECTS",
+        "projects_title": ('Projects' if pubs_after_projects else 'Selected Projects') if presentation == 'research' else 'PROJECTS',
         "publications_title": "Publications" if presentation == "research" else "PUBLICATIONS",
         'publications_in_projects': bool(layout.get('publications_in_projects')),
+        'publications_after_projects': pubs_after_projects,
         "publications": [{"byline": _byline(p), "title": p["title"], "status": p["status"],
                           "note": p.get("note", "")}
                          for p in resume.get("publications", [])],
-        "skills_title": "Technical Skills" if presentation == "research" else "SKILLS",
+        "skills_title": 'Technical Skills' if presentation == 'research' or pubs_after_projects else 'SKILLS',
         "experience": experience,
         "projects": [{"heading": p["heading"], "dates": p.get("dates", ""), "bullets": p["bullets"],
                       'publication_labels': [pub['heading_status'] for pub in resume.get('publications', [])
