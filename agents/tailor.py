@@ -69,6 +69,13 @@ RESULT_FRAMING_GUIDANCE = (
     "\"Implemented\".\n"
     "- When the strongest evidence is a finding (for example, a simpler model beat a "
     "fused one on the end metric), lead with the finding and its numbers.\n"
+    "- Across role families, change which experience bullets and roles lead, not just "
+    "the summary, projects, or skills. Choose different supported contributions when "
+    "they make a stronger case for the role; omit generic task lines.\n"
+    "- Give the most relevant lab or work roles room for distinct contributions that "
+    "show ownership, such as hardware design, data collection and system integration. "
+    "When the page is crowded, cut a weaker course project before losing that evidence, "
+    "while honoring the candidate's minimum project count.\n"
     "- Standard coursework that re-implements textbook algorithms without an owned "
     "result loses its space to stronger evidence. A planned submission is not a "
     "publication.\n"
@@ -581,15 +588,15 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
                         "bullets": [b["text"] for b in item["bullets"]]})
         return out
 
+    pubs = publications(profile)
+    if pubs:
+        lines.extend(["", "## Publications"])
+        lines.extend(f"### {publication_line(p)} [{p['ref_id']}]" for p in pubs)
     if visible_awards:
         lines.extend(['', '## Awards'])
         lines.extend(f"- {a['text']} {tags(a['fact_ids'])}" for a in visible_awards)
 
     exp_json = section("Experience", content["experience"], "experience")
-    pubs = publications(profile)
-    if pubs:
-        lines.extend(["", "## Publications"])
-        lines.extend(f"### {publication_line(p)} [{p['ref_id']}]" for p in pubs)
     proj_json = section("Projects", content["projects"], "project")
     groups: dict[str, list[dict]] = {}
     display_groups = profile.get('preferences', {}).get('resume_skill_groups', {})
@@ -630,8 +637,8 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
         "summary": summary["text"] if summary else "",
         "courses": ((profile.get("education") or [{}])[0].get("coursework", []) or [])
         if profile.get("preferences", {}).get("resume_coursework", True) else [],
-        "sections": ["summary", "skills", "experience"] + (["publications"] if pubs else [])
-        + ['projects', 'education'] + (['awards'] if visible_awards else []),
+        'sections': ['summary', 'skills', 'experience', 'projects', 'education']
+        + (['publications'] if pubs else []) + (['awards'] if visible_awards else []),
         'awards': visible_awards,
         "education": edu_json, "experience": exp_json, "publications": pubs, "projects": proj_json,
         "skills": [{"category": c, "items": [sk["skill"] for sk in items]}
@@ -719,13 +726,10 @@ def render(d: Path) -> list[Path]:
             (d / "resume.typ").unlink(missing_ok=True)  # the LaTeX PDF is the resume
             data = json.loads((d / "resume.json").read_text())
             ctx = latex.context(data)
-            data["sections"] = (["education", "experience", "publications", "projects", "skills"]
-                                if data.get("layout", {}).get("skills_last") else
-                                ["education", "skills", "experience", "publications", "projects"])
-            if not data.get("publications"):
-                data["sections"].remove("publications")
-            if data.get('awards'):
-                data['sections'].insert(1, 'awards')
+            order = ['education'] + [name for name in ('publications', 'awards') if data.get(name)]
+            data['sections'] = order + (['experience', 'projects', 'skills']
+                                        if data.get('layout', {}).get('skills_last') else
+                                        ['skills', 'experience', 'projects'])
             if show_summary and data.get("summary"):
                 data["sections"].insert(0, "summary")
             data["section_headings"] = {name: ctx[f"{name}_title"]

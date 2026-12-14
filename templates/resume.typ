@@ -62,16 +62,6 @@
   ]
 ]
 
-// ---- publications -----------------------------------------------------------
-#let pubs = d.at("publications", default: ())
-#if pubs.len() > 0 [
-  = Publications
-  #for p in pubs [
-    #block(above: 0.28em, below: 0.28em)[#let bp = p.at("byline_parts", default: none)
-    #if bp != none [#bp.at(0)#strong(bp.at(1))#bp.at(2) ] else if p.at("byline", default: "") != "" [#p.byline ]#emph(p.title). #p.status.#if p.at("note", default: "") != "" [ #p.note]]
-  ]
-]
-
 // ---- projects ---------------------------------------------------------------
 #if d.projects.len() > 0 [
   = Projects
@@ -94,6 +84,16 @@
     #let hon = e.at("honors", default: ())
     #if hon.len() > 0 [#hon.join(", ") \ ]
     #if e.details.len() > 0 { list(..e.details) }
+  ]
+]
+
+// ---- publications -----------------------------------------------------------
+#let pubs = d.at("publications", default: ())
+#if pubs.len() > 0 [
+  = Publications
+  #for p in pubs [
+    #block(above: 0.28em, below: 0.28em)[#let bp = p.at("byline_parts", default: none)
+    #if bp != none [#bp.at(0)#strong(bp.at(1))#bp.at(2) ] else if p.at("byline", default: "") != "" [#p.byline ]#emph(p.title). #p.status.#if p.at("note", default: "") != "" [ #p.note]]
   ]
 ]
 
