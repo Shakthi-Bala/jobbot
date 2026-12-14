@@ -33,14 +33,16 @@ def check(d: Path) -> list[str]:
             if len(bullets) < minimum_bullets:
                 label = project.get('heading') or project.get('ref_id') or 'unnamed project'
                 bad.append(diagnostic(f'project has {len(bullets)} distinct bullets; candidate requires at least {minimum_bullets}', project=label))
+    from agents.tailor import excluded, wants_cover_letter
     for pub in core.load_profile().get('publications', []) or []:
+        if excluded(pub):
+            continue
         planned = str(pub.get('planned_submission') or '')
         if pub.get('status') == 'in_preparation' and planned and planned < core.today():
             bad.append(diagnostic('publication planned_submission date has passed but its status is '
                                   'still in_preparation; confirm the real status in the profile',
                                   publication=pub.get('id'), planned_submission=planned))
     letter = d / 'cover_letter.md'
-    from agents.tailor import wants_cover_letter
     if wants_cover_letter(parsed, {'preferences': prefs}) and (
             not letter.exists() or not letter.read_text().strip()):
         bad.append('a cover letter is required (posting request or preferences.cover_letter), '

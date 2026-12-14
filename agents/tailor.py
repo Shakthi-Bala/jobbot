@@ -129,14 +129,14 @@ def publication_line(pub: dict) -> str:
 
 def excluded(entry: dict) -> bool:
     """profile entries marked `resume_exclude: true` never reach a resume."""
-    return bool(entry.get("resume_exclude"))
+    return bool(entry.get("resume_exclude") or entry.get("disclosure") == "private")
 
 
 def resume_profile(profile: dict) -> dict:
     """The profile as the writers may see it: excluded entries removed."""
     out = dict(profile)
     out["facts"] = [f for f in profile.get("facts", []) if f.get("disclosure") != "private"]
-    for section in ("experience", "projects"):
+    for section in ("experience", "projects", "publications"):
         out[section] = [e for e in profile.get(section, []) or [] if not excluded(e)]
     return out
 

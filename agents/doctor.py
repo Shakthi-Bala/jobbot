@@ -159,6 +159,8 @@ def profile_report(today: date | None = None) -> list[tuple[str, str, str]]:
     except core.JobbotError as e:
         out.append((FAIL, "profile", str(e)))
     for pub in profile.get("publications") or []:
+        if tailor.excluded(pub):
+            continue
         planned = str(pub.get("planned_submission") or "")
         if pub.get("status") != "in_preparation" or not planned:
             continue
