@@ -229,8 +229,10 @@ def test_supported_award_is_cited_and_rendered(job, format_):
         pytest.skip('no LaTeX engine')
     profile = core.load_profile()
     profile['preferences']['resume_format'] = format_
+    profile['education'][0]['honors'] = ['Example Scholarship']
     profile['awards'] = [
         {'text': 'Example Project Showcase — Audience Choice', 'facts': ['F003']},
+        {'text': 'Example Scholarship', 'facts': [profile['education'][0]['id']]},
         {'text': 'Not for release', 'disclosure': 'private'},
     ]
     content = tailor.enforce(good_packet(), profile, job['id'], ['ROS 2'])
@@ -241,6 +243,7 @@ def test_supported_award_is_cited_and_rendered(job, format_):
     assert not ats_parse.check(d)
     parsed = pdf_text(d / 'resume.pdf')
     assert 'Audience Choice' in parsed and 'Not for release' not in parsed
+    assert parsed.count('Example Scholarship') == 1
 
 
 @pytest.mark.parametrize('fact', ['F999', 'F003'])

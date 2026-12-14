@@ -49,7 +49,7 @@ Choose content minimums that your verified inventory can support. Checks enforce
 
 The LaTeX template uses an 11-point body and single line spacing. It supports compact education entries, coursework within education, and skills placed after projects. `resume_skill_groups` groups selected skills under display categories. `resume_auto_add_skills: true` opts into adding supported posting matches; leave it false to retain the writer's selection.
 
-Use optional `awards` entries with candidate-approved `text` and a list of supporting `facts` IDs. They render as a compact section near Education and retain citations in the private tagged source. Avoid listing the same distinction under both Awards and Education. Mark private or omitted entries `resume_exclude: true`.
+Use optional `awards` entries with candidate-approved `text` and a list of supporting `facts` IDs. They render as a compact section near Education and retain citations in the private tagged source. Matching education honors are listed only under Awards. Mark private or omitted entries `resume_exclude: true`.
 
 To group consecutive roles at one employer, set their shared `employer` and distinct `team` fields explicitly. Preserve original organizations, titles, and dates; the renderer does not infer shared employers from similar names.
 

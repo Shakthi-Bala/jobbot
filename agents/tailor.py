@@ -531,6 +531,8 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
     summary = content.get("summary") if meta["show_summary"] else None
     if summary:
         lines += ["## Summary", f"- {summary['text']} {tags(summary['fact_ids'])}", ""]
+    visible_awards = awards(profile)
+    award_names = {core.normalize(a['text']) for a in visible_awards}
     lines.append("## Education")
     edu_json = []
     for i, e in enumerate(profile.get("education", [])):
@@ -547,7 +549,8 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
             shown_dates = fmt_month(e["end"])
             if str(e["end"]) > core.today():
                 shown_dates = "Expected " + shown_dates
-        honors = [" ".join(str(h).split()) for h in (e.get("honors") or []) if str(h).strip()]
+        honors = [' '.join(str(h).split()) for h in (e.get('honors') or [])
+                  if str(h).strip() and core.normalize(str(h)) not in award_names]
         lines += [f"- {h} [{e['id']}]" for h in honors]
         edu_json.append({"degree": e["degree"], "school": e["school"], "dates": shown_dates,
                          "location": e.get("location", ""), "gpa": str(e.get("gpa") or ""),
@@ -573,7 +576,6 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
                         "bullets": [b["text"] for b in item["bullets"]]})
         return out
 
-    visible_awards = awards(profile)
     if visible_awards:
         lines.extend(['', '## Awards'])
         lines.extend(f"- {a['text']} {tags(a['fact_ids'])}" for a in visible_awards)

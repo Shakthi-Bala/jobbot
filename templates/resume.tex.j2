@@ -169,7 +169,7 @@
 
 ((* if awards *))
     \section{((( awards_title )))}
-    \begin{onecolentry}((* for award in awards *))((( award )))((* if not loop.last *))\par((* endif *))((* endfor *))\end{onecolentry}
+    \begin{onecolentry}((* for award in awards *))((( award )))((* if not loop.last *))\par{}((* endif *))((* endfor *))\end{onecolentry}
 ((* endif *))
 
 ((* if not skills_last *))
