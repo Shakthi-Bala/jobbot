@@ -291,6 +291,21 @@ def test_passed_planned_submission_needs_a_status_update(job, monkeypatch):
     assert not any("planned_submission" in p for p in required_content.check(d))
 
 
+@pytest.mark.parametrize('visibility', [{'resume_exclude': True}, {'disclosure': 'private'}])
+def test_hidden_publication_stays_out_of_writer_input_and_packet(job, visibility):
+    from agents import doctor
+    from checks import required_content
+
+    profile = edit_profile(add_publication(planned_submission='2020-01-01', **visibility))
+    assert not tailor.resume_profile(profile)['publications']
+    assert not tailor.publications(profile)
+    content = tailor.enforce(good_packet(), profile, job['id'], ['ROS 2'])
+    d = tailor.write_packet(job, content, profile, version=1)
+    assert 'Example Optics for Depth' not in (d / 'resume.tagged.md').read_text()
+    assert not any('planned_submission' in issue for issue in required_content.check(d))
+    assert not any(topic == 'deadlines' for _, topic, _ in doctor.profile_report())
+
+
 def test_publication_titles_are_private_identifiers():
     ids = privacy.identifiers({"publications": [{"title": "Example Optics for Depth"}]})
     assert "example optics for depth" in ids
