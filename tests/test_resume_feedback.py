@@ -380,6 +380,27 @@ def test_publication_status_next_to_linked_project(job, format_):
     assert 'Example Conf 2027' not in pdf_text(d / 'resume.pdf')
 
 
+@pytest.mark.parametrize('format_', ['typst', 'latex'])
+def test_publications_between_projects_and_technical_skills(job, format_):
+    from checks import ats_parse
+    from checks._lib import pdf_text
+
+    if format_ == 'latex' and not latex.engine():
+        pytest.skip('no LaTeX engine')
+    profile = edit_profile(add_publication(status='submitted', project_ref='P001'))
+    profile['preferences'].update(resume_format=format_, resume_publications_after_projects=True,
+                                  resume_presentation='research', resume_show_awards=False)
+    d = tailor.write_packet(job, tailor.enforce(good_packet(), profile, job['id'], ['ROS 2']), profile, version=1)
+    tailor.render(d)
+    parsed = pdf_text(d / 'resume.pdf').upper()
+    positions = [parsed.index(f'\n{heading}\n') for heading in
+                 ('EDUCATION', 'PROJECTS', 'PUBLICATIONS', 'TECHNICAL SKILLS')]
+    assert positions == sorted(positions)
+    assert 'SELECTED PROJECTS' not in parsed and not ats_parse.check(d)
+    tagged = (d / 'resume.tagged.md').read_text()
+    assert tagged.index('## Projects\n') < tagged.index('## Publications\n') < tagged.index('## Skills\n')
+
+
 def test_latex_prints_publications_section(tmp_path):
     resume = {"person": {"name": "A", "email": "", "phone": "", "location": "", "links": {}},
               "layout": {"presentation": "research"}, "summary": "", "courses": [],

@@ -573,6 +573,7 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
     visible_awards = configured_awards if prefs.get('resume_show_awards', True) else []
     award_names = {core.normalize(a['text']) for a in configured_awards}
     pubs_in_projects = bool(prefs.get('resume_publications_in_projects'))
+    pubs_after_projects = bool(prefs.get('resume_publications_after_projects')) and not pubs_in_projects
     lines.append("## Education")
     edu_json = []
     for i, e in enumerate(profile.get("education", [])):
@@ -621,7 +622,7 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
                         "bullets": [b["text"] for b in item["bullets"]]})
         return out
 
-    if pubs and not pubs_in_projects:
+    if pubs and not pubs_in_projects and not pubs_after_projects:
         lines.extend(["", "## Publications"])
         lines.extend(f"### {publication_line(p)} [{p['ref_id']}]" for p in pubs)
     if visible_awards:
@@ -634,6 +635,9 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
         if not proj_json:
             lines.extend(['', '## Projects'])
         lines.extend(f"#### {publication_line(pub)} [{pub['ref_id']}]" for pub in pubs)
+    if pubs and pubs_after_projects:
+        lines.extend(['', '## Publications'])
+        lines.extend(f"### {publication_line(pub)} [{pub['ref_id']}]" for pub in pubs)
     groups: dict[str, list[dict]] = {}
     display_groups = profile.get('preferences', {}).get('resume_skill_groups', {})
     category_for_skill = {name: category for category, names in display_groups.items() for name in names}
@@ -664,6 +668,7 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
     resume_json = {
         "layout": {"font_family": profile.get("preferences", {}).get("resume_font", "charter"),
                    'publications_in_projects': pubs_in_projects,
+                   'publications_after_projects': pubs_after_projects,
                    "presentation": profile.get("preferences", {}).get("resume_presentation", "classic"),
                    "compact_education": bool(profile.get("preferences", {}).get("resume_compact_education", False)),
                    "coursework_in_education": bool(profile.get("preferences", {}).get("resume_coursework_in_education", False)),
@@ -676,8 +681,10 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
         "summary": summary["text"] if summary else "",
         "courses": ((profile.get("education") or [{}])[0].get("coursework", []) or [])
         if profile.get("preferences", {}).get("resume_coursework", True) else [],
-        'sections': ['summary', 'skills', 'experience', 'projects', 'education']
-        + (['publications'] if pubs and not pubs_in_projects else []) + (['awards'] if visible_awards else []),
+        'sections': (['summary', 'education', 'awards', 'experience', 'projects', 'publications', 'skills']
+                     if pubs_after_projects else ['summary', 'skills', 'experience', 'projects', 'education']
+                     + (['publications'] if pubs and not pubs_in_projects else []) + (['awards'] if visible_awards else [])),
+        'section_headings': {'skills': 'Technical Skills'} if pubs_after_projects else {},
         'awards': visible_awards,
         "education": edu_json, "experience": exp_json, "publications": pubs, "projects": proj_json,
         "skills": [{"category": c, "items": [sk["skill"] for sk in items]}
@@ -766,13 +773,17 @@ def render(d: Path) -> list[Path]:
             data = json.loads((d / "resume.json").read_text())
             ctx = latex.context(data)
             order = ['education']
-            if data.get('publications') and not data.get('layout', {}).get('publications_in_projects'):
+            separate_pubs = data.get('publications') and not ctx['publications_in_projects']
+            if separate_pubs and not ctx['publications_after_projects']:
                 order.append('publications')
             if data.get('awards'):
                 order.append('awards')
-            data['sections'] = order + (['experience', 'projects', 'skills']
-                                        if data.get('layout', {}).get('skills_last') else
-                                        ['skills', 'experience', 'projects'])
+            if ctx['publications_after_projects']:
+                order += ['experience', 'projects'] + (['publications'] if separate_pubs else []) + ['skills']
+            else:
+                order += (['experience', 'projects', 'skills'] if ctx['skills_last'] else
+                          ['skills', 'experience', 'projects'])
+            data['sections'] = order
             if show_summary and data.get("summary"):
                 data["sections"].insert(0, "summary")
             data["section_headings"] = {name: ctx[f"{name}_title"]
