@@ -78,6 +78,22 @@ def test_banned_phrases(packet):
     assert banned_phrases.check(packet)
 
 
+def test_standalone_ats_parse_checks_pdf_without_tracker(packet, monkeypatch):
+    (packet / "meta.json").unlink()
+
+    def unexpected_db():
+        raise AssertionError("standalone resumes should not open the tracker")
+
+    monkeypatch.setattr(ats_parse, "db", unexpected_db)
+    assert ats_parse.check(packet) == []
+
+    path = packet / "resume.json"
+    data = json.loads(path.read_text())
+    data["person"]["email"] = "missing@example.org"
+    path.write_text(json.dumps(data))
+    assert any("email not found in parsed PDF" in result for result in ats_parse.check(packet))
+
+
 def test_ats_parse_reads_the_real_pdf(packet):
     assert ats_parse.check(packet) == []
     (packet / "resume.pdf").unlink()

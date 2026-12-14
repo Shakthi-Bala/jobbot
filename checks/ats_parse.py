@@ -50,7 +50,14 @@ def check(d: Path) -> list[str]:
         if person.get(field) and core.normalize(person[field]) not in text:
             bad.append(diagnostic(f"{field} not found in parsed PDF", value=person[field]))
 
-    job = db().execute("SELECT parsed_json FROM jobs WHERE id=?", (meta(d).get("job_id"),)).fetchone()
+    job_id = meta(d).get("job_id")
+    if not job_id:  # Standalone resume: check the PDF without opening the tracker.
+        return bad
+    conn = db()
+    try:
+        job = conn.execute("SELECT parsed_json FROM jobs WHERE id=?", (job_id,)).fetchone()
+    finally:
+        conn.close()
     keywords = json.loads((job and job["parsed_json"]) or "{}").get("keywords", [])[:15]
     source = core.normalize(json_strings(data))
     for kw in keywords:
