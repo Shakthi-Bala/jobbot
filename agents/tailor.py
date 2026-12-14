@@ -111,7 +111,8 @@ def publications(profile: dict) -> list[dict]:
             raise core.JobbotError(
                 f"publication {p.get('id')}: status must be one of {sorted(PUBLICATION_STATUS)} "
                 "and venue is required")
-        text = PUBLICATION_STATUS[status].format(venue=p["venue"])
+        heading_status = PUBLICATION_STATUS[status].format(venue=p['venue'])
+        text = heading_status
         if p.get("kind"):
             text += f" ({p['kind']})"
         authors = " ".join(str(p.get("authors") or "").split())
@@ -126,6 +127,7 @@ def publications(profile: dict) -> list[dict]:
             before, _, after = byline.partition(self_name)
             parts = [before, self_name, after]
         out.append({"ref_id": p.get("id", ""), "title": p["title"],
+                    'project_ref': p.get('project_ref'), 'heading_status': heading_status,
                     "authors": authors, "byline": byline, "byline_parts": parts,
                     "status": text, "note": note})
     return out
@@ -594,6 +596,8 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
                          "location": e.get("location", ""), "gpa": str(e.get("gpa") or ""),
                          "details": details, "honors": honors})
 
+    pubs = publications(profile)
+
     def section(title: str, items: list[dict], kind: str) -> list[dict]:
         out = []
         items = [i for i in items if not excluded(entries[i["ref_id"]])]
@@ -602,7 +606,9 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
         for item in items:
             src = entries[item["ref_id"]]
             heading = heading_for(src, kind)
-            lines.append(f"### {heading}, {dates(src)} [{src['id']}]")
+            labels = [pub['heading_status'] for pub in pubs if kind == 'project' and pub.get('project_ref') == src['id']]
+            suffix = ''.join(f' | {label}' for label in labels)
+            lines.append(f"### {heading}, {dates(src)}{suffix} [{src['id']}]")
             lines.extend(f"- {b['text']} {tags(b['fact_ids'])}" for b in item["bullets"])
             out.append({"ref_id": item['ref_id'], "heading": heading,
                         "title": resume_title(src) if kind == 'experience' else src.get('name', ''),
@@ -615,7 +621,6 @@ def write_packet(job, content: dict, profile: dict, version: int, pages: int = 1
                         "bullets": [b["text"] for b in item["bullets"]]})
         return out
 
-    pubs = publications(profile)
     if pubs and not pubs_in_projects:
         lines.extend(["", "## Publications"])
         lines.extend(f"### {publication_line(p)} [{p['ref_id']}]" for p in pubs)

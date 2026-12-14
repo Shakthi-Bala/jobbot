@@ -167,6 +167,8 @@ def context(resume: dict, pages: int = 1, show_summary: bool = False) -> dict:
         "skills_title": "Technical Skills" if presentation == "research" else "SKILLS",
         "experience": experience,
         "projects": [{"heading": p["heading"], "dates": p.get("dates", ""), "bullets": p["bullets"],
+                      'publication_labels': [pub['heading_status'] for pub in resume.get('publications', [])
+                                             if pub.get('project_ref') and pub['project_ref'] == p.get('ref_id')],
                       "tools": p.get("tools") or [], "link": first_link(p.get("links", {}))}
                      for p in resume.get("projects", [])],
     }

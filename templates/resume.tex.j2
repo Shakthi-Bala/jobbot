@@ -217,11 +217,11 @@
 ((* for p in projects *))
 ((* if presentation == 'research' *))
     \begin{onecolentry}
-        \textbf{((( p.heading )))}((* if p.link *))\enspace{}\textbar{}\enspace{}((( p.link )))((* endif *))((* if p.dates *))\hfill ((( p.dates )))((* endif *))\par
+        \textbf{((( p.heading )))}((* for label in p.publication_labels *))\enspace{}\textbar{}\enspace{}((( label )))((* endfor *))((* if p.link *))\enspace{}\textbar{}\enspace{}((( p.link )))((* endif *))((* if p.dates *))\hfill ((( p.dates )))((* endif *))\par
     \end{onecolentry}
 ((* else *))
     \begin{twocolentry}{((( p.dates )))}
-        \textbf{((( p.heading ))):}((* if p.link *)) ((( p.link )))((* endif *))\end{twocolentry}
+        \textbf{((( p.heading ))):}((* for label in p.publication_labels *)) ((( label )))((* endfor *))((* if p.link *)) ((( p.link )))((* endif *))\end{twocolentry}
 ((* endif *))
     \begin{onecolentry}
         \begin{highlights}
