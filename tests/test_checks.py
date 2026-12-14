@@ -94,6 +94,13 @@ def test_standalone_ats_parse_checks_pdf_without_tracker(packet, monkeypatch):
     assert any("email not found in parsed PDF" in result for result in ats_parse.check(packet))
 
 
+def test_ats_parse_accepts_heading_at_start_of_new_page(packet, monkeypatch):
+    original = ats_parse.pdf_text
+    monkeypatch.setattr(ats_parse, 'pdf_text', lambda pdf: original(pdf).replace('\nPROJECTS\n', '\fPROJECTS\n'))
+    assert '\fPROJECTS\n' in ats_parse.pdf_text(packet / 'resume.pdf')
+    assert not ats_parse.check(packet)
+
+
 def test_ats_parse_reads_the_real_pdf(packet):
     assert ats_parse.check(packet) == []
     (packet / "resume.pdf").unlink()

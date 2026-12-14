@@ -14,7 +14,7 @@ def check(d: Path) -> list[str]:
     if not pdf.exists():
         return ["resume.pdf missing: render failed or never ran"]
     data = json.loads(data_path.read_text())
-    raw = pdf_text(pdf)
+    raw = pdf_text(pdf).replace('\f', '\n')  # pdftotext page breaks are also line boundaries
     text = core.normalize(raw)
     bad = []
     for leak in ("=>", "#let", "#for", ".filter(", ".join(", "d.person"):
