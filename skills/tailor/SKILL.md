@@ -69,7 +69,7 @@ These rules come from reviewer feedback on rendered resumes. The `pending_result
 - When a forecasting bullet is crowded, keep the aggregate, averaging horizons, comparator, input provenance and evaluation split on the page. Put per-horizon values in linked project evidence before shortening essential evaluation boundaries.
 - Group consecutive roles at the same employer using explicit employer/team metadata. Keep each lab, actual title and dates distinct. Never invent an official title or merge unrelated organizations by guessing from their names.
 - Select compact, demonstrated tools and languages. Avoid repeating broad subject labels already shown by the work. Prefer conventional display such as C++17 over C++ (C++17). Do not add every posting term automatically. Concision does not mean stripping away useful, evidenced engineering tools merely to minimize the skill count.
-- Keep the candidate's body font and spacing fixed: 11 points and 1.0 single spacing. Edit content and allocation instead of shrinking type or adding filler to fill the page.
+- Keep the candidate's configured body size and margins fixed (11 pt by default). If the candidate opts into a curated base skills list, budget room for the whole verified list. Edit content and allocation instead of shrinking type or adding filler.
 - Confidential results remain private. A planned submission is not a submission, acceptance or publication. If an outcome cannot be disclosed, describe the supported engineering contribution without inventing a substitute metric.
 
 ## Evidence and structure
@@ -79,7 +79,7 @@ These rules come from reviewer feedback on rendered resumes. The `pending_result
 - Use the posting's terminology where it naturally and accurately describes the work; do not force exact keywords into every first bullet.
 - Order experience chronologically within relevant sections. Allocate detail to the strongest contributions, not equally to every entry.
 - If resume_summary is disabled, return an empty summary paragraph. Otherwise write a brief specific summary only if it adds context beyond education and experience.
-- Skills use names from profile.skills. Strong/working levels only, with a familiar skill included only when required and supported. Automatic additions are optional, not a reason for a tools dump. `skill_groups` only orders names already in `skills`, using category names from profile.skills or preferences.resume_skill_groups; code drops invented labels.
+- Skills use names from profile.skills. Strong/working levels only, with a familiar skill included only when required and supported. When `resume_include_base_skills` is on, configured `resume_skill_groups` supply the complete verified list and the renderer moves posting matches to the front of each group. Otherwise, `skill_groups` only orders names already in `skills`; code drops invented labels.
 
 ## Cover letter
 Write one when the input says `Cover letter required: True` (the posting asks, or the

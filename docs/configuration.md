@@ -159,13 +159,15 @@ these without changing the default for other profiles:
 
 ```yaml
 preferences:
-  resume_body_font_size: 10.5      # 10–12 pt; never shrink automatically to fit
-  resume_margin_in: 0.55           # 0.5–1 inch
+  resume_font: sans               # TeX Gyre Heros; charter remains the default
+  resume_body_font_size: 9        # 9–12 pt; never shrink automatically to fit
+  resume_margin_in: 0.4           # 0.4–1 inch
+  resume_pages: 1
+  resume_include_base_skills: true # use curated resume_skill_groups, posting matches first
   resume_compact_spacing: true     # shorter section/list/entry gaps
   resume_compact_education: true
   resume_honors_inline: true       # honors after GPA in compact education
   resume_skills_natural_wrap: true # ordinary spaces rather than unbreakable names
 ```
 
-These controls apply to the LaTeX resume, not the cover letter or Typst fallback.
-Always inspect the actual PDF for wraps and page count after changing them.
+Typography controls apply to the LaTeX resume, not the cover letter or Typst fallback. `resume_include_base_skills` is renderer-independent: it uses the configured group names and order, includes only supported strong/working skills, and moves direct posting matches to the front of each group without inventing new labels. With no posting, it keeps the group's base order. Always inspect the actual PDF for wraps and page count.
