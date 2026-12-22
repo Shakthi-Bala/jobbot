@@ -130,7 +130,7 @@ def content_for(master: dict, profile: dict, family: str | None) -> dict:
 def render(family: str | None = None, posting_text: str = '') -> dict:
     import sys
     sys.path.insert(0, str(core.ROOT))
-    from checks import (ats_parse, banned_phrases, disclosure, fact_ids, length_limits,
+    from checks import (ats_parse, banned_phrases, disclosure, fact_ids, lead_bullets, length_limits,
                         numbers_match, page_layout, pending_results, required_content)
     from checks._lib import meta
 
@@ -149,7 +149,8 @@ def render(family: str | None = None, posting_text: str = '') -> dict:
     tailor.render(d)
     checks = {"fact_ids": fact_ids.check, "numbers_match": numbers_match.check,
               "banned_phrases": banned_phrases.check, "ats_parse": ats_parse.check,
-              "pending_results": pending_results.check, "disclosure": disclosure.check}
+              "pending_results": pending_results.check, "disclosure": disclosure.check,
+              "lead_bullets": lead_bullets.check}
     info = meta(d)
     if family or info.get('resume_style') == 'v9':
         checks['length_limits'] = length_limits.check
