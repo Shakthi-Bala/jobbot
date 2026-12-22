@@ -40,6 +40,24 @@ These rules come from reviewer feedback on rendered resumes. The `pending_result
 - **Publications are code-owned.** The renderer prints each profile publication with a status derived from its `status` field. A bullet may mention that a paper is in preparation for a venue only when the profile says so; never describe a planned submission as submitted, under review or accepted, and never quote results from an unfinished draft that the profile does not record as facts.
 - **Advisors are part of the heading.** When an experience entry has `advisor`, the renderer prints "Title, advised by …". Do not repeat it in bullets, and never use `verifier` as an advisor.
 
+## Reviewer feedback, 2026-12-21 (applies to every resume and batch script)
+
+- **Lead each lab with its flagship result.** The strongest lab role opens with its named
+  system and headline result (with its error, range, latency and speedup), not
+  with setup work such as rigs or searches. A system that is the lab's main contribution
+  appears as an experience bullet, not only as a publication title or a project.
+  Supporting setup work follows the result bullets.
+- **Accomplishment first, caveat last and short.** Open with what was achieved and its
+  number; keep the scope words that make it true (real vs. simulated, model vs. end-to-end
+  timing, composite score vs. success rate) as a brief qualifier or trailing clause, never as
+  the lead. Drop process-only bullets ("served experts through separate endpoints", "supplied
+  future ego poses…") unless they carry an outcome; put such detail in linked documentation.
+- **Skills are a short core list.** 25–30 skills in at most five groups. No sub-techniques
+  ("Radial Distortion"), process labels ("ROS 1 to ROS 2 Migration") or terms the bullets
+  already show. The `length_limits` check fails a page with more than 30 skills.
+- **Batch scripts start from `approved_bullets.yaml`,** not from blocks copied out of an
+  earlier batch's drafting script.
+
 "Preserve ongoing-work status" means never presenting unfinished work as complete. It does not mean printing the unfinished result: omit the pending clause and keep the completed parts.
 
 ## Editorial rules

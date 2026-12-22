@@ -260,3 +260,11 @@ def test_structured_metric_caveats_and_disclosure(env, tmp_path, monkeypatch):
     assert disclosure.check(tmp_path)
     fact['disclosure'] = 'private'
     assert 'non-disclosable' in fact_ids.check(tmp_path)[0]
+
+
+def test_skill_count_caps_the_skills_section(packet):
+    tagged = "## Experience\n- a, b, c [F001]\n\n## Skills\n- Vision: A, B, C [F001]\n- Code: D, E [F002][F003]\n"
+    assert length_limits.skill_count(tagged) == 5
+    many = "## Skills\n- All: " + ", ".join(f"S{i}" for i in range(31)) + " [F001]\n"
+    (packet / "resume.tagged.md").write_text(many)
+    assert any("31 skills" in p for p in length_limits.check(packet))
