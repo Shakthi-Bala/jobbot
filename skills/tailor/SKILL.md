@@ -55,6 +55,10 @@ These rules come from reviewer feedback on rendered resumes. The `pending_result
 - **Skills are a short core list.** 25–30 skills in at most five groups. No sub-techniques
   ("Radial Distortion"), process labels ("ROS 1 to ROS 2 Migration") or terms the bullets
   already show. The `length_limits` check fails a page with more than 30 skills.
+- **No empty space at the bottom.** Every one-page resume ends within one line of the bottom
+  margin; `page_layout` fails above `resume_max_bottom_blank_in`. Fill with supported
+  experience bullets first (V9 projects take exactly two bullets), or fold a measured detail
+  into an existing bullet. Never pad, enlarge type or repeat a claim.
 - **Batch scripts start from `approved_bullets.yaml`,** not from blocks copied out of an
   earlier batch's drafting script.
 
