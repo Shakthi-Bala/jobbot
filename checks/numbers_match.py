@@ -197,6 +197,12 @@ def check(d: Path) -> list[str]:
             if path.name == 'resume.tagged.md' and line in education_headers:
                 sources.append(education_headers[line])
             prose = claim_prose(core.strip_tags(line), profile, core.FACT_TAG_RE.findall(line), sources, project_count)
+            # A name such as 1X can look exactly like a multiplier. In a letter's
+            # explicit role-at-company phrase, treat the punctuated name as metadata.
+            company = str(m.get('company') or '')
+            if path.name == 'cover_letter.tagged.md' and company and quantities(company):
+                prose = re.sub(r'(?i:\brole\s+at\s+)' + re.escape(company) + r'(?=[,.!?;:]|$)',
+                               'role at the company', prose)
             # A number in a product name permits that name, not an unrelated metric.
             for name in sorted(filter(None, names), key=len, reverse=True):
                 def known_name(match, prose=prose):

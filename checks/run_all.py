@@ -9,7 +9,8 @@ from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from checks import (ats_parse, banned_phrases, consistency, contact_sources,  # noqa: E402
-                    disclosure, fact_ids, injection_scan, length_limits, numbers_match, page_layout,
+                    disclosure, fact_ids, injection_scan, lead_bullets, length_limits, numbers_match,
+                    page_layout,
                     pending_results, req_match, restriction_quotes, required_content)
 
 PACKET = {
@@ -18,6 +19,7 @@ PACKET = {
     "disclosure": disclosure.check,
     "numbers_match": numbers_match.check,
     "pending_results": pending_results.check,
+    "lead_bullets": lead_bullets.check,
     "restriction_quotes": restriction_quotes.check,
     "req_match": req_match.check,
     "ats_parse": ats_parse.check,

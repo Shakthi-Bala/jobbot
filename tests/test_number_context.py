@@ -1,4 +1,6 @@
 import pytest
+import json
+
 from agents import core
 from checks import numbers_match
 
@@ -39,4 +41,13 @@ def test_context_rules_do_not_allow_invented_measurements(env, tmp_path, claim):
                                     'Reached 72% accuracy', 'Reached 72 FPS mIoU'])
 def test_matching_number_does_not_authorize_a_different_metric(env, tmp_path, claim):
     (tmp_path / 'cover_letter.tagged.md').write_text(f'{claim} [F002]\n')
+    assert numbers_match.check(tmp_path)
+
+
+def test_multiplier_shaped_employer_name_does_not_exempt_measurements(env, tmp_path):
+    (tmp_path / 'meta.json').write_text(json.dumps({'company': '1X'}))
+    letter = tmp_path / 'cover_letter.tagged.md'
+    letter.write_text('- For the robotics role at 1X, I build simulation tools. [F004]\n')
+    assert numbers_match.check(tmp_path) == []
+    letter.write_text('- For the robotics role at 1X, I improved throughput by 1X. [F004]\n')
     assert numbers_match.check(tmp_path)
