@@ -82,3 +82,69 @@ def test_add_job_records_a_configured_browse_source(env, monkeypatch):
     error, text = call("add_job", company="Acme", title="Robotics Engineer", description=desc, source="Dice")
     jid = json.loads(text)["job_id"]
     assert core.connect().execute("SELECT source FROM jobs WHERE id=?", (jid,)).fetchone()["source"] == "dice"
+
+
+ALERT = """<p><a href="https://www.dice.com/job-detail/1a2b3c4d-0000-1111-2222-333344445555?utm=x">
+<b>Robotics Engineer I</b></a> <a href="https://www.dice.com/job-detail/1a2b3c4d-0000-1111-2222-333344445555">View</a>
+<a href="https://www.linkedin.com/comm/jobs/view/4012345678/?trackingId=abc&amp;refId=1">Perception Engineer</a>
+https://www.indeed.com/rc/clk?foo=1&jk=9f8e7d6c5b4a&from=alert
+https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Boston-MA/Robotics-Engineer_R123?src=mail
+https://job-boards.greenhouse.io/newco/jobs/123 https://www.dice.com/unsubscribe</p>"""
+
+
+def test_job_page_links_canonicalize_and_keep_link_text():
+    found = browse.job_page_links(ALERT)
+    assert found == {
+        "https://www.dice.com/job-detail/1a2b3c4d-0000-1111-2222-333344445555":
+            {"site": "dice", "url": "https://www.dice.com/job-detail/1a2b3c4d-0000-1111-2222-333344445555",
+             "title": "Robotics Engineer I"},
+        "https://www.linkedin.com/jobs/view/4012345678":
+            {"site": "linkedin", "url": "https://www.linkedin.com/jobs/view/4012345678",
+             "title": "Perception Engineer"},
+        "https://www.indeed.com/viewjob?jk=9f8e7d6c5b4a":
+            {"site": "indeed", "url": "https://www.indeed.com/viewjob?jk=9f8e7d6c5b4a", "title": ""},
+        "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Boston-MA/Robotics-Engineer_R123":
+            {"site": "workday", "url": "https://acme.wd5.myworkdayjobs.com/en-US/Careers/job/Boston-MA/"
+             "Robotics-Engineer_R123", "title": ""}}
+
+
+def test_alert_queue_accumulates_prunes_and_feeds_mcp_and_reminder(env, monkeypatch):
+    monkeypatch.setattr(core, "is_manual", lambda: True)
+    conn = core.connect()
+    assert browse.queue_alert_links(conn, [ALERT]) == 4
+    assert browse.queue_alert_links(conn, [ALERT]) == 0          # a later run keeps, never duplicates
+    md, js = browse.alert_queue_paths()
+    assert "Robotics Engineer I" in md.read_text()
+    items = json.loads(call("postings_to_add")[1])
+    assert len(items) == 4 and {i["via"] for i in items} == {"alert_email"}
+    assert "4 alert-email job link(s)" in browse.reminder(conn)
+
+    dice = "https://www.dice.com/job-detail/1a2b3c4d-0000-1111-2222-333344445555"
+    error, _ = call("add_job", company="Acme", title="Robotics Engineer I", url=dice, source="alert_email",
+                    description="Build robot autonomy software. " * 20)
+    assert not error and len(browse.alert_queue(conn)) == 3      # added links leave the queue
+    old = json.loads(js.read_text())
+    for i in old:
+        i["first_seen"] = "2000-01-01"
+    js.write_text(json.dumps(old))
+    assert browse.queue_alert_links(conn, []) == 0 and not js.exists()   # stale links expire
+
+
+def test_discovery_reports_what_it_does_not_cover(env, monkeypatch, capsys):
+    from agents import tracker
+    with_browse(['{name: dice, url: "https://www.dice.com/jobs?q=robotics"}'])
+    assert "Not covered by this run" in tracker.daily_log([], [])
+    assert "job-board-search" in (core.DATA / "daily_log.md").read_text()
+    monkeypatch.setattr(discover, "run", lambda **kw: [])
+    jobbot.main(["discover", "--no-web"])
+    assert "(dice)" in capsys.readouterr().out
+
+
+def test_alert_bodies_feed_both_ingestion_and_the_queue(env, monkeypatch):
+    monkeypatch.setattr(discover, "poll_boards", lambda *a, **k: [])
+    monkeypatch.setattr(discover, "gmail_alert_bodies", lambda **kw: [ALERT])
+    seen = []
+    monkeypatch.setattr(discover, "ingest_urls", lambda conn, urls, *a, **k: seen.extend(urls) or [])
+    discover.run(web=False, simplify=False)
+    assert seen == ["https://job-boards.greenhouse.io/newco/jobs/123"]
+    assert len(browse.alert_queue(core.connect())) == 4

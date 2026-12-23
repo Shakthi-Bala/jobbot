@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Queue alert-email job links on sites jobbot does not fetch (Dice, LinkedIn, Indeed, Workday) in `out/alerts/needs_description.md` and MCP `postings_to_add` instead of dropping them. `discover` and the daily log name the browse pages and queued links each run leaves uncovered.
 - Search job sites jobbot must not fetch (Dice, aggregators) through the assistant's browser: `browse:` pages in `companies.yaml`, MCP `pages_to_browse`, and the `job-board-search` playbook. `boards --from FILE` and MCP `boards_from_links` turn Greenhouse, Lever and Ashby links on those pages into `companies.yaml` lines.
 - Record the exact submitted résumé by archive version or file. Keep the matching tagged source for wording reuse; never substitute a newer draft during interview prep. Application and follow-up writes are atomic, and SQLite prevents new duplicate application actions without altering existing history.
 - Preserve manual skips across scoring and drafting until explicitly undone. Show unanswered application questions in the needs-input queue, CLI, dashboard, and daily report.

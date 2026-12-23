@@ -143,9 +143,11 @@ NOT_A_POSTING = re.compile(r"verify you are human|checking your browser|enable j
 
 
 def postings_to_add() -> list[dict]:
-    """Simplify listings on hosts jobbot does not fetch (Workday, company sites)."""
-    from . import simplify
-    return simplify.queue(core.connect())
+    """Simplify listings and alert-email links on hosts jobbot does not fetch."""
+    from . import browse, simplify
+    conn = core.connect()
+    return ([i | {"via": "simplify"} for i in simplify.queue(conn)]
+            + [i | {"via": "alert_email"} for i in browse.alert_queue(conn)])
 
 
 def pages_to_browse() -> list[dict]:
@@ -165,8 +167,8 @@ def add_job(company: str, title: str, description: str, location: str = "", url:
             req_id: str = "", source: str = "") -> dict:
     from . import browse, discover
     source = source.strip().lower() or "manual"
-    if source != "manual" and source not in {p["name"] for p in browse.pages()}:
-        raise core.JobbotError("source must be a `name` from pages_to_browse, or empty")
+    if source not in {"manual", "alert_email"} | {p["name"] for p in browse.pages()}:
+        raise core.JobbotError("source must be alert_email, a `name` from pages_to_browse, or empty")
     description = description.strip()
     if len(description) < 200:
         raise core.JobbotError("Paste the full job description (at least 200 characters)")
@@ -219,7 +221,8 @@ TOOLS: dict[str, tuple[Callable, str, dict]] = {
                     "Follow AGENTS.md: cite only real evidence, never invent facts or scores.",
                     _schema({"key": S, "answer": {"type": ["object", "string"]},
                              "replace": {"type": "boolean"}}, ["key", "answer"])),
-    "postings_to_add": (postings_to_add, "Simplify listings jobbot cannot fetch (Workday, company sites). "
+    "postings_to_add": (postings_to_add, "Simplify listings and alert-email links jobbot cannot fetch "
+                        "(Workday, Dice, LinkedIn, Indeed, company sites). "
                         "Open each url in your own browser, copy the full description text verbatim, "
                         "then call add_job. Never log in, fill forms or click Apply.", _schema({}, [])),
     "pages_to_browse": (pages_to_browse, "Job-site searches jobbot never fetches (Dice, aggregators). Open each "
@@ -230,7 +233,7 @@ TOOLS: dict[str, tuple[Callable, str, dict]] = {
                           _schema({"links": {"type": "array", "items": S}}, ["links"])),
     "add_job": (add_job, "Add a job from its full description text, copied verbatim from the posting page "
                 "(e.g. a Workday posting from postings_to_add). Do not summarize or edit it. "
-                "source: the page name from pages_to_browse, if it came from one.",
+                "source: the page name from pages_to_browse, or alert_email for a queued alert link.",
                 _schema({"company": S, "title": S, "description": S, "location": S, "url": S, "req_id": S,
                          "source": S}, ["company", "title", "description"])),
     "run": (run, "Run a safe jobbot command: " + ", ".join(COMMANDS) + ". Re-run the same command after "

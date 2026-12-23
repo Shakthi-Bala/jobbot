@@ -253,6 +253,10 @@ def daily_log(new_ids: list[str], packets: list[dict]) -> str:
     lines += ["", "## Follow-ups due", ""]
     lines += [f"- {f['due']}: {f['note']} ({f['company'] or ''})" for f in due_followups(conn)] \
         or ["- none"]
+    from . import browse
+    note = browse.reminder(conn)
+    if note:
+        lines += ["", "## Not covered by this run", ""] + [f"- {n}" for n in note.splitlines()]
     text = "\n".join(lines) + "\n"
     (core.DATA / "daily_log.md").write_text(text)
     return text
