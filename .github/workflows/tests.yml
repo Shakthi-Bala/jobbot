@@ -109,4 +109,8 @@ jobs:
       - run: python -m ruff check --select F,B023
       - run: python -m mypy --follow-imports=silent --ignore-missing-imports --python-version 3.10 agents checks jobbot.py run_daily.py
       - name: Audit the supported runtime lock
-        run: python -m pip_audit --require-hashes --disable-pip -r requirements.lock --progress-spinner off
+        # GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): Pillow ImageMath division crash, no fixed release
+        # yet (13.0.0 is latest). jobbot and Streamlit never call ImageMath. Drop once Pillow ships a fix.
+        run: |
+          python -m pip_audit --require-hashes --disable-pip -r requirements.lock --progress-spinner off \
+            --ignore-vuln GHSA-rr9w-vmjp-9cg9
