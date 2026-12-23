@@ -44,3 +44,8 @@ companies:
 #   lists: [new_grad]          # new_grad, internships, or "Owner/Repo"
 #   max_age_days: 30
 #   categories: [AI/ML/Data, Software, Hardware]
+
+# Optional: job-site searches jobbot never fetches (robots rules, bot checks). Your assistant
+# reads them in its own browser on request (`python jobbot.py browse`, playbook job-board-search).
+# browse:
+#   - {name: dice, url: "https://www.dice.com/jobs?q=entry+level+robotics+engineer"}

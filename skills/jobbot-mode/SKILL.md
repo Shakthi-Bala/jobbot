@@ -20,6 +20,7 @@ follow each one fully and preserve its stop conditions and review status.
 |---|---|---|
 | Find and score new roles | `playbooks/daily-discovery.md` | `python run_daily.py --no-packets` |
 | Add Workday/company-site listings Simplify found | `playbooks/workday-postings.md` | MCP `postings_to_add`, then `add_job` |
+| Search Dice or other job sites jobbot cannot fetch | `playbooks/job-board-search.md` | MCP `pages_to_browse`, then `add_job` or `run ingest` |
 | Prepare resumes/application packets with contacts | `playbooks/resume-with-contacts.md` | Assistant runs the packet and outreach workflows separately |
 | Build an application packet for one job | `playbooks/new-job-packet.md` | `python jobbot.py packet JOB_ID` |
 | Find people and draft messages for one job | `playbooks/outreach.md` | `python jobbot.py outreach JOB_ID` |

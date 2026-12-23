@@ -126,6 +126,14 @@ published professional emails and never infer affiliations or contact details.
   `python jobbot.py boards` lists Greenhouse, Lever and Ashby boards that post on the lists but are missing from `companies.yaml`, ranked by listings matching your targets, with ready YAML lines. A configured company now posting from another board is flagged `MOVED?`: its entry probably polls an abandoned board.
 
   Each run also closes tracked jobs whose listing Simplify marks closed, jobs added from Simplify that left every list (never when a list failed to download), and Simplify jobs whose Greenhouse/Lever/Ashby posting is gone. Postings on those three ATSs are rechecked live before any list-based closure, so Simplify alone never closes a live posting. Jobs you applied to keep their status and only become inactive; a closed posting that returns is reopened.
+- **Job sites jobbot cannot fetch (Dice, aggregators):** list their search pages in `data/companies.yaml`:
+  ```yaml
+  browse:
+    - {name: dice, url: "https://www.dice.com/jobs?q=entry+level+robotics+engineer"}
+  ```
+  jobbot never requests these pages: Dice forbids robots on its search results and other boards sit behind bot checks. On request, a connected assistant opens each one in its own browser, ingests postings that link to Greenhouse, Lever or Ashby, and adds the rest with `add_job` under the page's `name` as source (`pages_to_browse`; see `skills/jobbot-mode/playbooks/job-board-search.md`). `python jobbot.py browse` lists the pages.
+
+  `python jobbot.py boards --from page.html` reads a results page you saved (or any text with links, `-` for stdin), checks each linked Greenhouse, Lever or Ashby board against its public API, and prints `companies.yaml` lines for boards you do not poll yet. Once added, daily discovery covers those companies with no browser. The MCP tool `boards_from_links` does the same for links your assistant collected.
 - **Obsidian:** create the private `data/connectors.yaml`:
   ```yaml
   obsidian:

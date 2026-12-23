@@ -6,6 +6,8 @@
     python jobbot.py discover [--no-web] [--no-alerts] [--no-simplify]
     python jobbot.py simplify [--dry-run]      new-grad/internship postings from the SimplifyJobs lists
     python jobbot.py boards [--top N] [--all]  ATS boards on the Simplify lists missing from companies.yaml
+    python jobbot.py boards --from FILE        ATS boards linked in a saved page (e.g. a job aggregator)
+    python jobbot.py browse                    job-site searches for your assistant to read in its browser
     python jobbot.py prescreen [--top N]        rank the unscored backlog by titles/keywords (no AI)
     python jobbot.py fit [JOB_ID ...] [--top N]  --top: only the N best pre-screened jobs
     python jobbot.py add-jd FILE --company C --title T [--location L --url U --req-id R]
@@ -146,7 +148,38 @@ def cmd_simplify(a):
         raise core.JobbotError("Simplify listings incomplete")
 
 
+def cmd_browse(a):
+    from agents import browse
+    found = browse.pages()
+    if not found:
+        raise core.JobbotError('Add a `browse:` list of search pages to data/companies.yaml (see docs/configuration.md)')
+    for p in found:
+        print(f"{p['name']:<16} {p['url']}")
+    print("\njobbot does not fetch these sites. Ask your assistant to follow "
+          "skills/jobbot-mode/playbooks/job-board-search.md, or open them yourself and use add-jd.")
+
+
+def _boards_from(a):
+    from agents import browse, simplify
+    text = sys.stdin.read() if a.from_file == '-' else Path(a.from_file).read_text(errors='replace')
+    found = browse.suggest(text, core.load_profile().get('targets', {}))
+    shown = [b for b in found if a.all or b['matching'] or b['error']][:a.top]
+    for b in shown:
+        print(f"{b['name']:<32} {b['ats']:<10} {b['slug']:<24} " + (
+            f"board unreadable ({b['error']}); check the slug by hand" if b['error'] else
+            f"{b['matching']:>3} matching / {b['open']} open"))
+    ok = [b for b in shown if not b['error']]
+    if ok:
+        print("\nTo poll these boards in full, add to `companies:` in data/companies.yaml "
+              "(Lever and Ashby names are the slug; correct them):")
+        print("\n".join(simplify.board_yaml(b) for b in ok))
+    print(f"\n{len(found)} linked board(s) not in companies.yaml" + ("" if a.all else
+          f"; {len(found) - len(shown)} more hidden (--all, --top)"))
+
+
 def cmd_boards(a):
+    if a.from_file:
+        return _boards_from(a)
     from agents import simplify
     cfg = simplify.config()
     if not cfg:
@@ -558,7 +591,7 @@ COMMAND_GROUPS = {
     'job': {'list': 'jobs', 'add': 'add-jd', 'applied': 'mark-applied', 'sent': 'mark-sent',
             **{name: name for name in ('fit', 'prescreen', 'packet', 'approve', 'checks', 'outreach',
                                        'outcome', 'prep', 'followups', 'gaps', 'version', 'master', 'unskip')}},
-    'sync': {name: name for name in ('discover', 'simplify', 'boards', 'ingest', 'gmail-auth',
+    'sync': {name: name for name in ('discover', 'simplify', 'boards', 'browse', 'ingest', 'gmail-auth',
                                      'dedupe', 'sheet', 'obsidian')},
     'ops': {name: name for name in ('init', 'doctor', 'demo', 'weekly', 'eval', 'privacy', 'backup',
                                     'migrate-private', 'schedule', 'mcp', 'mcp-config', 'tasks')},
@@ -603,9 +636,13 @@ def main(argv=None):
                                                     help="count matches without fetching or saving")
     s = sub.add_parser("prescreen", help="rank the unscored backlog by titles and keywords (no AI)")
     s.set_defaults(fn=cmd_prescreen); s.add_argument("--top", type=int, default=25)
-    s = sub.add_parser("boards", help="suggest Greenhouse/Lever/Ashby boards seen on Simplify")
+    s = sub.add_parser("boards", help="suggest Greenhouse/Lever/Ashby boards seen on Simplify or in a saved page")
     s.set_defaults(fn=cmd_boards); s.add_argument("--top", type=int, default=20)
     s.add_argument("--all", action="store_true", help="include boards with no listing matching your targets")
+    s.add_argument("--from", dest="from_file", metavar="FILE",
+                   help="read links from a saved page or text file (- for stdin) instead of Simplify")
+    s = sub.add_parser("browse", help="job-site searches for your assistant to read in its own browser")
+    s.set_defaults(fn=cmd_browse)
     s = sub.add_parser("fit", help=COMMAND_HELP["fit"], description=COMMAND_HELP["fit"]); s.set_defaults(fn=cmd_fit); s.add_argument("job_ids", nargs="*")
     s.add_argument("--top", type=int, help="score only the N best pre-screened backlog jobs")
     s = sub.add_parser("add-jd", help=COMMAND_HELP["add-jd"], description=COMMAND_HELP["add-jd"]); s.set_defaults(fn=cmd_add_jd)
