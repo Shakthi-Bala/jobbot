@@ -112,7 +112,7 @@ published professional emails and never infer affiliations or contact details.
 
 ## Optional integrations
 
-- **Gmail alerts:** use a read-only OAuth client, save credentials in ignored `data/credentials.json`, and run `python jobbot.py gmail-auth` interactively. Label alerts `jobbot/alerts`. Scheduled discovery only uses existing credentials and never opens a browser. Board discovery can run with `--no-alerts`.
+- **Gmail alerts:** use a read-only OAuth client, save credentials in ignored `data/credentials.json`, and run `python jobbot.py gmail-auth` interactively. Label alerts `jobbot/alerts`. Scheduled discovery only uses existing credentials and never opens a browser. Board discovery can run with `--no-alerts`. Greenhouse, Lever and Ashby links in alerts are fetched in full. Job links to Dice, LinkedIn, Indeed or Workday are never fetched: they collect in `out/alerts/needs_description.md` (MCP `postings_to_add`) for 21 days or until tracked, so you or your assistant can paste them.
 - **SimplifyJobs lists:** add to `data/companies.yaml`:
   ```yaml
   simplify:
@@ -131,7 +131,7 @@ published professional emails and never infer affiliations or contact details.
   browse:
     - {name: dice, url: "https://www.dice.com/jobs?q=entry+level+robotics+engineer"}
   ```
-  jobbot never requests these pages: Dice forbids robots on its search results and other boards sit behind bot checks. On request, a connected assistant opens each one in its own browser, ingests postings that link to Greenhouse, Lever or Ashby, and adds the rest with `add_job` under the page's `name` as source (`pages_to_browse`; see `skills/jobbot-mode/playbooks/job-board-search.md`). `python jobbot.py browse` lists the pages.
+  jobbot never requests these pages: Dice forbids robots on its search results and other boards sit behind bot checks. On request, a connected assistant opens each one in its own browser, ingests postings that link to Greenhouse, Lever or Ashby, and adds the rest with `add_job` under the page's `name` as source (`pages_to_browse`; see `skills/jobbot-mode/playbooks/job-board-search.md`). `python jobbot.py browse` lists the pages; `discover` and the daily log end with a reminder of the pages and queued alert links that the run did not cover.
 
   `python jobbot.py boards --from page.html` reads a results page you saved (or any text with links, `-` for stdin), checks each linked Greenhouse, Lever or Ashby board against its public API, and prints `companies.yaml` lines for boards you do not poll yet. Once added, daily discovery covers those companies with no browser. The MCP tool `boards_from_links` does the same for links your assistant collected.
 - **Obsidian:** create the private `data/connectors.yaml`:

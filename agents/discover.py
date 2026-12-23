@@ -709,7 +709,7 @@ def gmail_credentials(interactive: bool = False):
     return creds
 
 
-def gmail_alert_urls(label: str = "jobbot/alerts", days: int = 3, *, after: int | None = None) -> list[str]:
+def gmail_alert_bodies(label: str = "jobbot/alerts", days: int = 3, *, after: int | None = None) -> list[str]:
     """Read all pages of alerts using existing credentials; never open an interactive login."""
     creds = gmail_credentials()
     if creds is None:
@@ -717,18 +717,27 @@ def gmail_alert_urls(label: str = "jobbot/alerts", days: int = 3, *, after: int 
     from googleapiclient.discovery import build
     messages = build("gmail", "v1", credentials=creds, cache_discovery=False).users().messages()
     q = f'label:"{label}" ' + (f'after:{after}' if after is not None else f'newer_than:{days}d')
-    urls: list[str] = []
+    bodies: list[str] = []
     page: dict = {}
     while True:
         batch = messages.list(userId="me", q=q, maxResults=100, **page).execute()
         for m in batch.get("messages", []):
             full = messages.get(userId="me", id=m["id"], format="full").execute()
-            for body in _walk_parts(full.get("payload", {})):
-                urls += re.findall(r"https?://[^\s\"'<>]+", body)
+            bodies += _walk_parts(full.get("payload", {}))
         if not batch.get('nextPageToken'):
             break
         page = {'pageToken': batch['nextPageToken']}
+    return bodies
+
+
+def alert_urls(bodies: Iterable[str]) -> list[str]:
+    """Public ATS posting links in alert email bodies."""
+    urls = [u for body in bodies for u in re.findall(r"https?://[^\s\"'<>]+", body)]
     return [u for u in dict.fromkeys(urls) if parse_ats_url(u)]
+
+
+def gmail_alert_urls(label: str = "jobbot/alerts", days: int = 3, *, after: int | None = None) -> list[str]:
+    return alert_urls(gmail_alert_bodies(label, days, after=after))
 
 
 def _walk_parts(part: dict) -> Iterable[str]:
@@ -802,7 +811,13 @@ def run(web: bool = True, alerts: bool = True, simplify: bool = True) -> list[st
             now = int(datetime.now(timezone.utc).timestamp())
             after = int(cursor.read_text()) if cursor.exists() else now - 30 * 86400
             before_errors = len(last_errors)
-            new_ids += ingest_urls(conn, gmail_alert_urls(after=max(0, after - 3600)), targets, "alert_email", min_pay)
+            bodies = gmail_alert_bodies(after=max(0, after - 3600))
+            new_ids += ingest_urls(conn, alert_urls(bodies), targets, "alert_email", min_pay)
+            from . import browse
+            queued = browse.queue_alert_links(conn, bodies)
+            if queued:
+                core.warn(f"{queued} alert link(s) on sites jobbot does not fetch need a pasted description: "
+                          f"{browse.alert_queue_paths()[0]}")
             if (core.DATA / 'credentials.json').exists() and len(last_errors) == before_errors:
                 core.write_private(cursor, str(now))
         except Exception as e:

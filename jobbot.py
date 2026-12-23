@@ -119,6 +119,10 @@ def cmd_discover(a):
     ids = discover.run(web=not a.no_web, alerts=not a.no_alerts, simplify=not a.no_simplify)
     print(f"{len(ids)} new job(s), highest pay first")
     _print_jobs(ids)
+    from agents import browse
+    note = browse.reminder(core.connect())
+    if note:
+        print("\nNot covered by this run:\n" + "\n".join(f"  {n}" for n in note.splitlines()))
     _pending_note()
     if discover.last_errors:
         raise core.JobbotError("Discovery incomplete: " + ", ".join(sorted(set(discover.last_errors))))
