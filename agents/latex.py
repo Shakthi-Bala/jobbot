@@ -198,8 +198,23 @@ def render_cover_tex(letter: dict, out: Path) -> Path:
         name=person["name"], contact=contact, font_family=font_family,
         date=_long_date(letter.get("date", "")), company=letter["company"],
         location=_city(letter.get("location", "")), title=letter["title"],
-        paragraphs=[Raw(escape(p, emphasis=False)) for p in letter["paragraphs"]]))
+        paragraphs=[_cover_paragraph(p, i, letter["paragraphs"])
+                    for i, p in enumerate(letter["paragraphs"])]))
     return out
+
+
+_BULLET_PREFIXES = ("• ", "- ")
+
+
+def _cover_paragraph(p: str, i: int, paragraphs: list[str]) -> Raw:
+    """A paragraph starting with '• ' renders as a hanging-indent bullet; consecutive
+    bullets sit closer together. Postings sometimes ask for a bulleted letter."""
+    if not p.startswith(_BULLET_PREFIXES):
+        return Raw(escape(p, emphasis=False))
+    tighter = i > 0 and paragraphs[i - 1].startswith(_BULLET_PREFIXES)
+    body = escape(p[2:].strip(), emphasis=False)
+    return Raw((r"\vspace{-6pt}" if tighter else "")
+               + r"\noindent\hangindent=1.2em\hangafter=1\makebox[1.2em][l]{\textbullet}" + body)
 
 
 _CITY_RE = re.compile(r"(?:[A-Z][A-Za-z.'-]+ ?){1,3}, [A-Z]{2}\b")
