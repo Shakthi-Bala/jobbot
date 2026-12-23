@@ -23,7 +23,8 @@ def skill_count(tagged: str) -> int:
             inside = line.strip() == "## Skills"
         elif inside and line.startswith("- ") and ":" in line:
             names = re.sub(r"(\s*\[[A-Z]\d{3}\])+\s*$", "", line.split(":", 1)[1])
-            n += len([s for s in names.split(",") if s.strip()])
+            # A parenthetical such as "CAD (Onshape, SolidWorks)" is one skill.
+            n += len([s for s in re.split(r",(?![^()]*\))", names) if s.strip()])
     return n
 
 

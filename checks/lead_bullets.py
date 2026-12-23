@@ -20,7 +20,8 @@ CAVEAT_OPENER_RE = re.compile(
 
 def entries(tagged: str) -> dict[str, list[tuple[str, list[str]]]]:
     """{entry id: [(bullet text, fact ids), ...]} from resume.tagged.md."""
-    out, current = {}, None
+    out: dict[str, list[tuple[str, list[str]]]] = {}
+    current: list[tuple[str, list[str]]] | None = None
     for line in tagged.splitlines():
         if line.startswith("## "):
             current = None

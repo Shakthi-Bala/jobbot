@@ -148,9 +148,25 @@ def postings_to_add() -> list[dict]:
     return simplify.queue(core.connect())
 
 
+def pages_to_browse() -> list[dict]:
+    """Job-site searches from `browse:` in companies.yaml that jobbot never fetches itself."""
+    from . import browse
+    return browse.pages()
+
+
+def boards_from_links(links: list[str]) -> list[dict]:
+    """Greenhouse/Lever/Ashby boards among links seen while browsing, not yet in companies.yaml."""
+    from . import browse
+    found = browse.suggest("\n".join(str(u) for u in links[:500]), core.load_profile().get("targets", {}))
+    return [{k: b[k] for k in ("name", "ats", "slug", "region", "open", "matching", "error")} for b in found]
+
+
 def add_job(company: str, title: str, description: str, location: str = "", url: str = "",
-            req_id: str = "") -> dict:
-    from . import discover
+            req_id: str = "", source: str = "") -> dict:
+    from . import browse, discover
+    source = source.strip().lower() or "manual"
+    if source != "manual" and source not in {p["name"] for p in browse.pages()}:
+        raise core.JobbotError("source must be a `name` from pages_to_browse, or empty")
     description = description.strip()
     if len(description) < 200:
         raise core.JobbotError("Paste the full job description (at least 200 characters)")
@@ -163,7 +179,7 @@ def add_job(company: str, title: str, description: str, location: str = "", url:
         raise core.JobbotError("company and title are required")
     with core.workflow_lock():
         jid = discover.add_manual(company.strip(), title.strip(), description, location.strip(), url.strip(),
-                                  req_id.strip())
+                                  req_id.strip(), source)
     return {"job_id": jid, "pending_tasks": len(core.pending_tasks()),
             "next": f"run fit with args [\"{jid}\"]"}
 
@@ -206,10 +222,17 @@ TOOLS: dict[str, tuple[Callable, str, dict]] = {
     "postings_to_add": (postings_to_add, "Simplify listings jobbot cannot fetch (Workday, company sites). "
                         "Open each url in your own browser, copy the full description text verbatim, "
                         "then call add_job. Never log in, fill forms or click Apply.", _schema({}, [])),
+    "pages_to_browse": (pages_to_browse, "Job-site searches jobbot never fetches (Dice, aggregators). Open each "
+                        "url in your own browser and follow skills/jobbot-mode/playbooks/job-board-search.md. "
+                        "Never log in, fill forms or click Apply.", _schema({}, [])),
+    "boards_from_links": (boards_from_links, "Given posting links seen while browsing, list Greenhouse/Lever/Ashby "
+                          "boards missing from companies.yaml, checked against their public APIs. Read-only.",
+                          _schema({"links": {"type": "array", "items": S}}, ["links"])),
     "add_job": (add_job, "Add a job from its full description text, copied verbatim from the posting page "
-                "(e.g. a Workday posting from postings_to_add). Do not summarize or edit it.",
-                _schema({"company": S, "title": S, "description": S, "location": S, "url": S, "req_id": S},
-                        ["company", "title", "description"])),
+                "(e.g. a Workday posting from postings_to_add). Do not summarize or edit it. "
+                "source: the page name from pages_to_browse, if it came from one.",
+                _schema({"company": S, "title": S, "description": S, "location": S, "url": S, "req_id": S,
+                         "source": S}, ["company", "title", "description"])),
     "run": (run, "Run a safe jobbot command: " + ", ".join(COMMANDS) + ". Re-run the same command after "
             "answering its tasks. Applying, sending and outcomes are never available here.",
             _schema({"command": S | {"enum": list(COMMANDS)}, "args": {"type": "array", "items": S}},

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Search job sites jobbot must not fetch (Dice, aggregators) through the assistant's browser: `browse:` pages in `companies.yaml`, MCP `pages_to_browse`, and the `job-board-search` playbook. `boards --from FILE` and MCP `boards_from_links` turn Greenhouse, Lever and Ashby links on those pages into `companies.yaml` lines.
 - Record the exact submitted résumé by archive version or file. Keep the matching tagged source for wording reuse; never substitute a newer draft during interview prep. Application and follow-up writes are atomic, and SQLite prevents new duplicate application actions without altering existing history.
 - Preserve manual skips across scoring and drafting until explicitly undone. Show unanswered application questions in the needs-input queue, CLI, dashboard, and daily report.
 - Apply the salary floor on posting refresh and before drafting, including pay-only changes and structured zero ceilings. Unknown pay remains eligible.

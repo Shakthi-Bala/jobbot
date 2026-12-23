@@ -841,11 +841,11 @@ def sort_by_pay(conn, job_ids: list[str]) -> list[str]:
 
 
 def add_manual(company: str, title: str, text: str, location: str = "", url: str = "",
-               req_id: str = "") -> str:
+               req_id: str = "", source: str = "manual") -> str:
     """Phase 1 entry point: paste any JD. Skips target filtering."""
     conn = core.connect()
     job = {"company": company, "title": title, "location": location, "url": url or None,
-           "req_id": req_id or None, "source": "manual", "raw_text": text, "raw_html": ""}
+           "req_id": req_id or None, "source": source, "raw_text": text, "raw_html": ""}
     job |= _pay_from_text(text)
     jid = posting_id(conn, job)
     if conn.execute("SELECT 1 FROM jobs WHERE id=?", (jid,)).fetchone():
