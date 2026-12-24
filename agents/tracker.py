@@ -136,18 +136,18 @@ def _submitted_pdf_hash(path: Path) -> str:
         raise core.JobbotError('Could not read submitted PDF') from exc
 
 
-def record_outcome(job_id: str, outcome: str, note: str = "") -> None:
+def record_outcome(job_id: str, outcome: str, note: str = "", *, actor: str = "me") -> None:
     if outcome not in OUTCOMES[1:]:
         raise core.JobbotError(f"outcome must be one of {OUTCOMES[1:]}")
     with closing(core.connect()) as conn, conn:
         conn.execute('BEGIN IMMEDIATE')
         core.get_job(conn, job_id)
-        conn.execute("INSERT INTO actions (job_id, actor, action, detail, at) VALUES (?, 'me', ?, ?, ?)",
-                     (job_id, outcome, note, core.now()))
+        conn.execute("INSERT INTO actions (job_id, actor, action, detail, at) VALUES (?, ?, ?, ?, ?)",
+                     (job_id, actor, outcome, note, core.now()))
         conn.execute('UPDATE jobs SET status=? WHERE id=?', (outcome, job_id))
         if outcome in ('rejected', 'closed'):
             conn.execute('UPDATE followups SET done=1 WHERE job_id=?', (job_id,))
-    core.log_decision('me', job_id, outcome, note)
+    core.log_decision(actor, job_id, outcome, note)
 
 
 def due_followups(conn, on: str | None = None) -> list:

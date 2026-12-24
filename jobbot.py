@@ -256,6 +256,32 @@ def cmd_gmail_auth(_):
     print('Gmail authorization saved; discovery can now read existing job alerts')
 
 
+def cmd_outlook_auth(_):
+    from agents import outlook
+    cfg = outlook.load_config()
+    if cfg is None:
+        raise core.JobbotError(f'Add {outlook.config_path()} with your Azure app client_id first '
+                               '(docs/configuration.md, "Outlook rejections")')
+    outlook.authorize(cfg)
+    print('Outlook authorization saved (read-only mail); `python jobbot.py inbox` can now scan for rejections')
+
+
+def cmd_inbox(a):
+    from agents import outlook
+    r = outlook.scan(days=a.days, dry_run=a.dry_run)
+    if not r["configured"]:
+        raise core.JobbotError(f'Outlook is not set up; add {outlook.config_path()} and run outlook-auth')
+    verb = "would record" if a.dry_run else "recorded"
+    print(f"outlook: screened {r['screened']} email(s) since {r['since']}, opened {r['opened']} from applied companies")
+    for x in r["recorded"]:
+        print(f"  {verb} rejected: {x['job_id']} {x['company']} - {x['title']} ({x['date']}: {x['subject']})")
+    if r["review"]:
+        where = "" if a.dry_run else f"; see {core.OUT / 'inbox_review.md'}"
+        print(f"  {len(r['review'])} possible rejection(s) need your review{where}")
+        for x in r["review"]:
+            print(f"    {x['date']}: {x['subject']} ({x['reason']})")
+
+
 def cmd_prescreen(a):
     from agents import prescreen
     ranked = prescreen.rank()
@@ -596,6 +622,7 @@ COMMAND_GROUPS = {
             **{name: name for name in ('fit', 'prescreen', 'packet', 'approve', 'checks', 'outreach',
                                        'outcome', 'prep', 'followups', 'gaps', 'version', 'master', 'unskip')}},
     'sync': {name: name for name in ('discover', 'simplify', 'boards', 'browse', 'ingest', 'gmail-auth',
+                                     'outlook-auth', 'inbox',
                                      'dedupe', 'sheet', 'obsidian')},
     'ops': {name: name for name in ('init', 'doctor', 'demo', 'weekly', 'eval', 'privacy', 'backup',
                                     'migrate-private', 'schedule', 'mcp', 'mcp-config', 'tasks')},
@@ -632,6 +659,10 @@ def main(argv=None):
     sub.add_parser("doctor", help="check the setup; read-only").set_defaults(fn=cmd_doctor)
     sub.add_parser('demo', help='run an isolated offline example with recorded fixture answers').set_defaults(fn=cmd_demo)
     sub.add_parser('gmail-auth', help='authorize Gmail interactively before scheduled discovery').set_defaults(fn=cmd_gmail_auth)
+    sub.add_parser('outlook-auth', help='authorize read-only Outlook access (device code sign-in)').set_defaults(fn=cmd_outlook_auth)
+    s = sub.add_parser('inbox', help='record rejection emails from Outlook for jobs you applied to (read-only)')
+    s.set_defaults(fn=cmd_inbox); s.add_argument('--dry-run', action='store_true', help='report without recording')
+    s.add_argument('--days', type=int, default=60, help='first-run lookback; later runs continue from the last scan')
     s = sub.add_parser("discover", help=COMMAND_HELP["discover"], description=COMMAND_HELP["discover"]); s.set_defaults(fn=cmd_discover)
     s.add_argument("--no-web", action="store_true"); s.add_argument("--no-alerts", action="store_true")
     s.add_argument("--no-simplify", action="store_true", help="skip the SimplifyJobs lists")
