@@ -71,6 +71,14 @@ def _run(a) -> bool:
         FAILED.extend(discover.last_errors)
         core.warn('discovery incomplete: ' + ', '.join(sorted(set(discover.last_errors))))
     print(f"discovered {len(new_ids)} new job(s)")
+    if (core.DATA / "outlook.yaml").exists():
+        from agents import outlook
+        inbox = run_stage('outlook', outlook.scan)
+        if inbox:
+            for x in inbox["recorded"]:
+                print(f"outlook: recorded rejected for {x['job_id']} {x['company']} ({x['subject']})")
+            if inbox["review"]:
+                print(f"outlook: {len(inbox['review'])} possible rejection(s) to review in {core.OUT / 'inbox_review.md'}")
     batch = run_stage('fit', lambda: fit.run() if a.fit_top is None else fit.run(top=a.fit_top))
     if isinstance(batch, fit.FitBatch):
         print(batch.summary())

@@ -113,6 +113,13 @@ published professional emails and never infer affiliations or contact details.
 ## Optional integrations
 
 - **Gmail alerts:** use a read-only OAuth client, save credentials in ignored `data/credentials.json`, and run `python jobbot.py gmail-auth` interactively. Label alerts `jobbot/alerts`. Scheduled discovery only uses existing credentials and never opens a browser. Board discovery can run with `--no-alerts`. Greenhouse, Lever and Ashby links in alerts are fetched in full. Job links to Dice, LinkedIn, Indeed or Workday are never fetched: they collect in `out/alerts/needs_description.md` (MCP `postings_to_add`) for 21 days or until tracked, so you or your assistant can paste them.
+- **Outlook rejections:** `python jobbot.py inbox` marks an applied job `rejected` when your Outlook (Microsoft 365, including university accounts) receives a clear rejection for it. Setup:
+  1. In the Azure portal, open App registrations, choose New registration, pick "Accounts in any organizational directory" (or your university only), and add the redirect platform "Mobile and desktop applications". Under Authentication, set "Allow public client flows" to Yes. Under API permissions, keep only Microsoft Graph delegated `Mail.Read` (`User.Read` may stay).
+  2. Save `data/outlook.yaml` with `client_id: <Application (client) ID>`. Optional: `tenant:` (default `organizations`) and `folders:` (default `[inbox]`; add `junkemail` or the name of a folder your Outlook rule files job mail into).
+  3. Run `python jobbot.py outlook-auth` and enter the code at microsoft.com/devicelogin. If it says admin approval is required, your university blocks user consent; ask IT, or forward job mail to Gmail.
+  4. Try `python jobbot.py inbox --dry-run`, then `inbox`. The daily run scans automatically once `outlook.yaml` exists.
+
+  Guarantees: read-only (`Mail.Read`; tokens with send or write permissions are refused, and every Graph request is a GET). Only sender, subject and date are screened; a body is downloaded only when the sender or subject names a company you applied to. A job is recorded only for a clear rejection matching exactly one applied, responded or interview job; anything else goes to `out/inbox_review.md`. Actions are logged with actor `outlook`.
 - **SimplifyJobs lists:** add to `data/companies.yaml`:
   ```yaml
   simplify:

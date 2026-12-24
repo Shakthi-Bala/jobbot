@@ -15,6 +15,9 @@ data/approved_bullets.yaml
 data/connectors.yaml
 data/credentials.json
 data/token.json
+data/outlook.yaml
+data/outlook_token.json
+data/.outlook-cursor
 data/uploads/
 my_resume/
 # Unpublished papers and drafts: never public, never tracked
