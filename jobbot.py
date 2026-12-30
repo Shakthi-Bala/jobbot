@@ -253,7 +253,7 @@ def cmd_gmail_auth(_):
     from agents import discover
     if discover.gmail_credentials(interactive=True) is None:
         raise core.JobbotError(f'Add your read-only OAuth client to {core.DATA / "credentials.json"} first')
-    print('Gmail authorization saved; discovery can now read existing job alerts')
+    print('Gmail read-only authorization saved for job alerts and forwarded application updates')
 
 
 def cmd_outlook_auth(_):
@@ -267,6 +267,20 @@ def cmd_outlook_auth(_):
 
 
 def cmd_inbox(a):
+    if a.source == 'gmail':
+        from agents import gmail_inbox
+        r = gmail_inbox.scan(days=a.days, dry_run=a.dry_run)
+        verb = 'would record' if a.dry_run else 'recorded'
+        print(f"gmail: screened {r['screened']} email(s) from the configured forwarding address")
+        for x in r['recorded']:
+            job = x['job']
+            print(f"  {verb} {x['outcome']}: {job['id']} {job['company']} - {job['title']} "
+                  f"({x['date']}: {x['subject']})")
+        for x in r['review']:
+            print(f"  needs review: {x['date']}: {x['subject']} ({x['reason']})")
+        if r['review'] and not a.dry_run:
+            print(f"Review: {core.OUT / 'gmail_inbox_review.md'}")
+        return
     from agents import outlook
     r = outlook.scan(days=a.days, dry_run=a.dry_run)
     if not r["configured"]:
@@ -658,11 +672,12 @@ def main(argv=None):
     sub.add_parser("init", help=COMMAND_HELP["init"], description=COMMAND_HELP["init"]).set_defaults(fn=cmd_init)
     sub.add_parser("doctor", help="check the setup; read-only").set_defaults(fn=cmd_doctor)
     sub.add_parser('demo', help='run an isolated offline example with recorded fixture answers').set_defaults(fn=cmd_demo)
-    sub.add_parser('gmail-auth', help='authorize Gmail interactively before scheduled discovery').set_defaults(fn=cmd_gmail_auth)
+    sub.add_parser('gmail-auth', help='authorize read-only Gmail access interactively').set_defaults(fn=cmd_gmail_auth)
     sub.add_parser('outlook-auth', help='authorize read-only Outlook access (device code sign-in)').set_defaults(fn=cmd_outlook_auth)
-    s = sub.add_parser('inbox', help='record rejection emails from Outlook for jobs you applied to (read-only)')
+    s = sub.add_parser('inbox', help='record application updates from Gmail forwards or Outlook (read-only mail)')
     s.set_defaults(fn=cmd_inbox); s.add_argument('--dry-run', action='store_true', help='report without recording')
-    s.add_argument('--days', type=int, default=60, help='first-run lookback; later runs continue from the last scan')
+    s.add_argument('--source', choices=('outlook', 'gmail'), default='outlook')
+    s.add_argument('--days', type=int, default=60, help='lookback window (Outlook only uses it on the first run)')
     s = sub.add_parser("discover", help=COMMAND_HELP["discover"], description=COMMAND_HELP["discover"]); s.set_defaults(fn=cmd_discover)
     s.add_argument("--no-web", action="store_true"); s.add_argument("--no-alerts", action="store_true")
     s.add_argument("--no-simplify", action="store_true", help="skip the SimplifyJobs lists")

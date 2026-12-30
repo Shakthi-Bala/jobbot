@@ -113,6 +113,15 @@ published professional emails and never infer affiliations or contact details.
 ## Optional integrations
 
 - **Gmail alerts:** use a read-only OAuth client, save credentials in ignored `data/credentials.json`, and run `python jobbot.py gmail-auth` interactively. Label alerts `jobbot/alerts`. Scheduled discovery only uses existing credentials and never opens a browser. Board discovery can run with `--no-alerts`. Greenhouse, Lever and Ashby links in alerts are fetched in full. Job links to Dice, LinkedIn, Indeed or Workday are never fetched: they collect in `out/alerts/needs_description.md` (MCP `postings_to_add`) for 21 days or until tracked, so you or your assistant can paste them.
+- **Forwarded Gmail application updates:** Enable the Gmail API in a Google Cloud project, configure its OAuth consent screen (add your Gmail account as a test user if in Testing), then create a **Desktop app** OAuth client. Download the client JSON to `data/credentials.json` inside your private Jobbot workspace. Run `python jobbot.py gmail-auth` and consent with the Gmail account receiving the forwards. That grants `gmail.readonly` access; Gmail does not offer a sender-only OAuth scope. Jobbot filters the scan to the configured sender and cannot send, delete, or label mail with that scope.
+
+  In private `data/gmail_inbox.yaml` set:
+  ```yaml
+  account: candidate@gmail.com
+  forwarder: candidate@university.example
+  ```
+
+  Preview with `python jobbot.py inbox --source gmail --dry-run` (last 60 days by default; change with `--days N`). Then run `python jobbot.py inbox --source gmail` to update the tracker. This command is manual, not part of the daily run. It records clear replies (`responded`), interview invitations (`interview`), offers (`offer`), and rejections (`rejected`) when an inline forward identifies a single tracked company and role or requisition ID. It does not mark you as having accepted an offer. Uncertain updates go to `out/gmail_inbox_review.md`; use `python jobbot.py outcome JOB_ID STATUS` to record a reviewed outcome. The recipient account is verified before scanning. If your Outlook rule redirects messages under the original recruiter’s From address instead of sending them from `forwarder`, this scan will not see them.
 - **Outlook rejections:** `python jobbot.py inbox` marks an applied job `rejected` when your Outlook (Microsoft 365, including university accounts) receives a clear rejection for it. Setup:
   1. In the Azure portal, open App registrations, choose New registration, pick "Accounts in any organizational directory" (or your university only), and add the redirect platform "Mobile and desktop applications". Under Authentication, set "Allow public client flows" to Yes. Under API permissions, keep only Microsoft Graph delegated `Mail.Read` (`User.Read` may stay).
   2. Save `data/outlook.yaml` with `client_id: <Application (client) ID>`. Optional: `tenant:` (default `organizations`) and `folders:` (default `[inbox]`; add `junkemail` or the name of a folder your Outlook rule files job mail into).

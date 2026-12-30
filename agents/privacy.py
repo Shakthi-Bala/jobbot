@@ -54,7 +54,8 @@ LEGACY_MODELS = frozenset({
 })
 ASSET_MANIFEST = 'docs/assets/public-assets.json'
 PRIVATE_PATHS = ('.env', 'models.yaml', 'data/companies.old.yaml', 'data/profile.yaml', 'data/answers_bank.yaml', 'data/credentials.json',
-                 'data/token.json', 'data/tracker.db', 'data/.gmail-alert-cursor', 'data/outlook.yaml',
+                 'data/token.json', 'data/tracker.db', 'data/.gmail-alert-cursor', 'data/gmail_inbox.yaml',
+                 'data/outlook.yaml',
                  'data/outlook_token.json', 'data/.outlook-cursor', 'data/master_resume.yaml',
                  'data/approved_bullets.yaml', 'data/decisions.tsv', 'data/daily_log.md',
                  'data/weekly_review.md', 'data/run.log', 'data/applications.xlsx',
@@ -194,6 +195,7 @@ def _private_path(path: str) -> bool:
     return (any(path == p or p.endswith('/') and path.startswith(p) for p in PRIVATE_PATHS)
             or name in {Path(p).name for p in PRIVATE_PATHS if not p.endswith('/')}
             or name.startswith(('.env.', 'tracker.db-', '.private-backup-'))
+            or (name.startswith('client_secret') and name.endswith('.json'))
             or name.endswith(('.gpg', '.age', '.answer.json', '.task.md'))
             or any(part in {'my_resume', 'research_paper', 'out'} for part in parts[:-1])
             or '/data/uploads/' in '/' + path)

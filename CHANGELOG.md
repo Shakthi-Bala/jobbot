@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `inbox --source gmail` for read-only tracking of application updates forwarded from a configured address, with dry-run previews and an ambiguity review file.
+
 - Add read-only Outlook rejection tracking: `outlook-auth` (device-code sign-in, `Mail.Read` only) and `inbox` record clear rejection emails for applied jobs and queue unclear ones in `out/inbox_review.md`. The daily run scans when `data/outlook.yaml` exists.
 - Queue alert-email job links on sites jobbot does not fetch (Dice, LinkedIn, Indeed, Workday) in `out/alerts/needs_description.md` and MCP `postings_to_add` instead of dropping them. `discover` and the daily log name the browse pages and queued links each run leaves uncovered.
 - Search job sites jobbot must not fetch (Dice, aggregators) through the assistant's browser: `browse:` pages in `companies.yaml`, MCP `pages_to_browse`, and the `job-board-search` playbook. `boards --from FILE` and MCP `boards_from_links` turn Greenhouse, Lever and Ashby links on those pages into `companies.yaml` lines.
